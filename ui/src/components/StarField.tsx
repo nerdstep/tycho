@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type MouseEvent,
   type PointerEvent,
 } from 'react'
 
@@ -56,6 +57,8 @@ export const StarField = memo(function StarField({
   const [pointed, setPointed] = useState<{ star: number; x: number; y: number } | null>(null)
   /** The album that was picked, and the song it was picked by. */
   const [picked, setChosen] = useState<{ album: number; track: number } | null>(null)
+  /** The artist whose albums are lit, after a double-click, by their key. */
+  const [artist, setArtist] = useState<string | null>(null)
   const [moved, setMoved] = useState(false)
   const [tilted, setTilted] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
@@ -77,9 +80,10 @@ export const StarField = memo(function StarField({
       hover: hover?.star ?? null,
       chosen,
       picked: pickedStar,
+      artist,
     }
     canvas.show(chart, shown, marks, hidden)
-  }, [canvas, chart, shown, hidden, playing, signalled, hover?.star, chosen, pickedStar])
+  }, [canvas, chart, shown, hidden, playing, signalled, hover?.star, chosen, pickedStar, artist])
 
   // A star just charted flares up.
   const before = useRef(sky.heard)
@@ -149,7 +153,7 @@ export const StarField = memo(function StarField({
     setTilted(on)
     setPointed(null)
   }
-  const pick = (e: PointerEvent) => {
+  const pick = (e: PointerEvent | MouseEvent) => {
     const r = e.currentTarget.getBoundingClientRect()
     const star = canvas.starAt(e.clientX - r.left, e.clientY - r.top)
     const at = star === null ? null : canvas.placeOf(star)
@@ -159,6 +163,10 @@ export const StarField = memo(function StarField({
   const hovered = hover ? chart.stars[hover.star] : null
   const hoveredAlbum = hovered ? chart.albums[hovered.album].album : null
   const chosenAlbum = chosen === null ? null : chart.albums[chosen].album
+  const lit = useMemo(() => {
+    const theirs = artist ? chart.albums.filter((placed) => placed.album.artistKey === artist) : []
+    return theirs.length > 1 ? { name: theirs[0].album.artist, count: theirs.length } : null
+  }, [chart, artist])
   const charted = useMemo(
     () => chart.stars.filter((star) => shown.heard.has(star.track)).length,
     [chart, shown],
@@ -222,6 +230,14 @@ export const StarField = memo(function StarField({
         }}
         onPointerLeave={() => setPointed(null)}
         onDoubleClick={(e) => {
+          // On a star by an artist with more albums, it lights them all up, or puts them out
+          // again. Anywhere else, it zooms in.
+          const at = pick(e)
+          const key = at && chart.albums[chart.stars[at.star].album].album.artistKey
+          if (key && albumsBy(chart, key) > 1) {
+            setArtist(key === artist ? null : key)
+            return
+          }
           const r = e.currentTarget.getBoundingClientRect()
           canvas.zoom(2.2, { x: e.clientX - r.left, y: e.clientY - r.top })
           setMoved(true)
@@ -245,9 +261,10 @@ export const StarField = memo(function StarField({
           if (act) {
             e.preventDefault()
             act()
-          } else if (e.key === 'Escape' && chosen !== null) {
+          } else if (e.key === 'Escape' && (chosen !== null || artist !== null)) {
             e.stopPropagation()
-            setChosen(null)
+            if (artist === null) setChosen(null)
+            else setArtist(null)
           }
         }}
       >
@@ -282,6 +299,22 @@ export const StarField = memo(function StarField({
         <p className="absolute inset-x-0 top-1/3 text-center text-warning select-text">
           The stars couldn’t be drawn: {failed}
         </p>
+      )}
+
+      {lit && (
+        <div className="absolute top-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border bg-card/95 py-1 pr-1 pl-3.5 text-[13px] shadow-[0_8px_24px_rgb(0_0_0/0.45)] backdrop-blur-sm">
+          <span>
+            Albums by <span className="font-medium">{lit.name}</span>
+            <span className="ml-1.5 text-data tabular-nums">{lit.count}</span>
+          </span>
+          <IconButton
+            icon={X}
+            label="Show all artists"
+            size="icon-sm"
+            className="size-6"
+            onClick={() => setArtist(null)}
+          />
+        </div>
       )}
 
       <Legend charted={charted} total={chart.stars.length} hint={!moved} tilted={tilted} />
@@ -329,6 +362,12 @@ export const StarField = memo(function StarField({
     </div>
   )
 })
+
+/** How many albums an artist has in the chart. Compilations aren't by one. */
+function albumsBy(chart: ReturnType<typeof layout>, key: string) {
+  if (key === 'variousartists') return 0
+  return chart.albums.filter((placed) => placed.album.artistKey === key).length
+}
 
 /** What's under the mouse. */
 function HoverCard({
@@ -477,7 +516,8 @@ function Legend({
         </span>
         {tilted ? (
           <span className="max-wide:hidden">
-            Heard lately shines in the middle, the forgotten drift out. Right-drag to turn
+            Heard lately shines in the middle, the forgotten drift out. Right-drag to turn,
+            double-click a star for all by its artist
           </span>
         ) : (
           hint && (

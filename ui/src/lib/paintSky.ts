@@ -632,6 +632,8 @@ export interface Marks {
   chosen: number | null
   /** The star the album was picked by. */
   picked: number | null
+  /** The artist whose albums are lit, by their key. */
+  artist: string | null
   /** Stars just charted, and when, by the clock of `paintOver`. */
   flares: { star: number; at: number }[]
   reveal: number
@@ -705,19 +707,19 @@ export function paintOver(
     return { x, y, r: Math.max(4, Math.hypot(right - left, bottom - top) / 2) + 2 }
   }
 
-  // An artist's albums: the rest of the sky dims, and each of theirs is lit and named with its
-  // year, joined in the order they came out.
+  // The album under the mouse.
   if (marks.hover !== null) {
     const { album } = chart.stars[marks.hover]
-    const { artistKey } = chart.albums[album].album
-    const theirs =
-      artistKey === 'variousartists'
-        ? []
-        : chart.albums
-            .flatMap((placed, i) => (placed.album.artistKey === artistKey ? [i] : []))
-            .toSorted(
-              (a, b) => (chart.albums[a].album.year ?? 0) - (chart.albums[b].album.year ?? 0),
-            )
+    if (album !== marks.chosen) lines(album, fade(c.foreground, 0.4))
+  }
+
+  // An artist's albums, after a double-click: the rest of the sky dims, and each of theirs is lit
+  // and named with its year, joined in the order they came out.
+  if (marks.artist !== null) {
+    const album = marks.hover === null ? marks.chosen : chart.stars[marks.hover].album
+    const theirs = chart.albums
+      .flatMap((placed, i) => (placed.album.artistKey === marks.artist ? [i] : []))
+      .toSorted((a, b) => (chart.albums[a].album.year ?? 0) - (chart.albums[b].album.year ?? 0))
     if (theirs.length > 1) {
       const spots = theirs.map((i) => ({ i, ...around(i) }))
       ctx.fillStyle = fade(c.background, 0.7)
@@ -795,8 +797,6 @@ export function paintOver(
         ctx.fillStyle = fade(c.foreground, 0.85)
         label(ctx, title, free.x + 3, free.y + 26, c.background)
       }
-    } else if (album !== marks.chosen) {
-      lines(album, fade(c.foreground, 0.4))
     }
   }
 

@@ -42,6 +42,8 @@ export interface Pointed {
   chosen: number | null
   /** The star the album was picked by. */
   picked: number | null
+  /** The artist whose albums are lit, by their key. */
+  artist: string | null
 }
 
 /** Keeps the two canvases of the star field drawn, and where they look. */
@@ -62,6 +64,7 @@ export class SkyCanvas {
     hover: null,
     chosen: null,
     picked: null,
+    artist: null,
   }
   private size = { w: 0, h: 0 }
   private hidden = true
@@ -97,7 +100,7 @@ export class SkyCanvas {
       this.flares = []
     }
     // The drift waits a while after the mouse leaves a star or an album is put away, too.
-    if (this.pointed.hover !== null || this.pointed.chosen !== null)
+    if (this.pointed.hover !== null || this.pointed.chosen !== null || this.pointed.artist !== null)
       this.touched = performance.now()
     Object.assign(this, { chart, sky, pointed, hidden, dirty: true })
     this.kick()
@@ -246,7 +249,8 @@ export class SkyCanvas {
     const [v, g] = [this.view, this.goal]
     // A galaxy left alone drifts round, but not while someone points at a star or has an album
     // picked, so it doesn't slide away from them.
-    if (this.pointed.hover !== null || this.pointed.chosen !== null) this.touched = now
+    if (this.pointed.hover !== null || this.pointed.chosen !== null || this.pointed.artist !== null)
+      this.touched = now
     const idle = now - this.touched
     const drifting = g.tilt > 0.3 && idle > DRIFT_AFTER_MS && !calm()
     if (drifting) {
