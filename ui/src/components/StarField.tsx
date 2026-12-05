@@ -31,6 +31,8 @@ export const StarField = memo(function StarField({
   sky,
   signal,
   current,
+  sonar,
+  isScanning,
   hidden,
   onOpen,
 }: {
@@ -38,6 +40,9 @@ export const StarField = memo(function StarField({
   sky: Sky
   signal: Signal | null
   current: Item | null
+  /** Goes up each time someone asks for music to be looked for, which sends out a sonar. */
+  sonar: number
+  isScanning: boolean
   /** It stays where it was moved to. */
   hidden: boolean
   onOpen: (album: number) => void
@@ -84,6 +89,11 @@ export const StarField = memo(function StarField({
     }
     canvas.show(chart, shown, marks, hidden)
   }, [canvas, chart, shown, hidden, playing, signalled, hover?.star, chosen, pickedStar, artist])
+
+  useEffect(() => {
+    if (sonar > 0) canvas.ping()
+  }, [canvas, sonar])
+  useEffect(() => canvas.scan(isScanning), [canvas, isScanning])
 
   // A star just charted flares up.
   const before = useRef(sky.heard)

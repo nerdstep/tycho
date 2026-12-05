@@ -22,6 +22,13 @@ import type { Sky } from './state'
 const SWEEP_MS = 1300
 /** And the flare of a star that was just charted. */
 const FLARE_MS = 1800
+/** A sonar pulse goes out from the core every so often while music is looked for, taking this
+ * long to reach the rim. */
+const PULSE_MS = 2400
+const TRAVEL_MS = 1900
+/** A scan that has just ended may still bring new music, a moment later. */
+const SETTLE_MS = 700
+
 /** How long a galaxy waits after being touched before it drifts round on its own. */
 const DRIFT_AFTER_MS = 4000
 /** While it drifts, 30 times a second is smooth enough, as it moves so slowly. */
@@ -79,6 +86,20 @@ export class SkyCanvas {
   private timer = 0
   /** When it was last moved by someone, and last drawn. */
   private touched = 0
+  /**
+   * The sonar, while someone's asked for music to be looked for: when it started, the tracks known
+   * then, when the library last changed during it, and the last pulse that went out.
+   */
+  private sonar: {
+    start: number
+    known: Set<number>
+    changed: number | null
+    pulse: number
+  } | null = null
+  private scanning = false
+  private scanned = 0
+  /** Which stars wait for the sonar, as new music it found. */
+  private waiting: boolean[] | null = null
   private last = 0
 
   /** The layers, from the back: lines, stars, names, and what moves on its own. */
@@ -98,12 +119,60 @@ export class SkyCanvas {
     if (chart !== this.chart) {
       this.places = new Float32Array(chart.stars.length * 2).fill(Number.NaN)
       this.flares = []
+      // New music found while the sonar's out waits for a pulse to reach it.
+      if (this.sonar) {
+        this.sonar.changed = performance.now()
+        const { known } = this.sonar
+        this.waiting = chart.stars.map((star) => !known.has(star.track))
+      }
     }
     // The drift waits a while after the mouse leaves a star or an album is put away, too.
     if (this.pointed.hover !== null || this.pointed.chosen !== null || this.pointed.artist !== null)
       this.touched = performance.now()
     Object.assign(this, { chart, sky, pointed, hidden, dirty: true })
     this.kick()
+  }
+
+  /** Someone asked for music to be looked for: a sonar goes out, at least once. */
+  ping() {
+    if (calm() || !this.chart) return
+    const known = new Set(this.chart.stars.map((star) => star.track))
+    this.sonar = { start: performance.now(), known, changed: null, pulse: 0 }
+    this.scanned = performance.now()
+    this.kick()
+  }
+
+  /** Whether music is being looked for, so the sonar keeps going. */
+  scan(running: boolean) {
+    if (this.scanning && !running) this.scanned = performance.now()
+    this.scanning = running
+  }
+
+  /**
+   * How far out the sonar is now, and how far new stars are uncovered, or null once it's done. A
+   * new pulse only goes out while the scan runs, or to bring in what it found.
+   */
+  private ringAt(now: number) {
+    const sonar = this.sonar
+    if (!sonar) return null
+    const pulse = Math.floor((now - sonar.start) / PULSE_MS)
+    const started = sonar.start + pulse * PULSE_MS
+    if (pulse > sonar.pulse) {
+      const found = sonar.changed !== null && sonar.changed > started - PULSE_MS
+      const busy = this.scanning || now - this.scanned < SETTLE_MS
+      if (!busy && !found) {
+        this.sonar = null
+        this.waiting = null
+        this.dirty = true
+        return null
+      }
+      sonar.pulse = pulse
+    }
+    const t = (now - started) / TRAVEL_MS
+    const radius = t < 1 ? (1 - (1 - t) ** 2) * 1.12 : null
+    // New stars appear with the first pulse that went out after they were found.
+    const uncovered = sonar.changed !== null && started >= sonar.changed ? (radius ?? 9) : 0
+    return { radius, uncovered }
   }
 
   resize(w: number, h: number) {
@@ -296,11 +365,12 @@ export class SkyCanvas {
       ctx?.setTransform(dpr, 0, 0, dpr, 0, 0)
       return ctx
     }
-    if (this.dirty || isMoving || reveal < 1) {
+    const sonar = this.ringAt(now)
+    if (this.dirty || isMoving || reveal < 1 || sonar) {
       const [behind, inFront] = [context(back), context(front)]
       if (behind) paintBack(behind, f, scene, reveal)
-      stars.show(chart, sky)
-      stars.draw(f, c, reveal, dpr)
+      stars.show(chart, sky, this.waiting)
+      stars.draw(f, c, reveal, dpr, sonar)
       if (inFront) paintFront(inFront, f, scene, reveal)
       this.drawn = f
       this.placed = false
@@ -308,9 +378,10 @@ export class SkyCanvas {
     }
     this.flares = this.flares.filter((flare) => now - flare.at < FLARE_MS)
     const ctx = context(over)
-    if (ctx) paintOver(ctx, f, scene, { ...this.pointed, flares: this.flares, reveal }, now)
+    const ring = sonar?.radius ?? null
+    if (ctx) paintOver(ctx, f, scene, { ...this.pointed, flares: this.flares, reveal, ring }, now)
 
-    if (isMoving || reveal < 1 || this.flares.length > 0) {
+    if (isMoving || reveal < 1 || this.flares.length > 0 || sonar) {
       this.kick()
     } else if (drifting) {
       this.timer = window.setTimeout(this.kick, DRIFT_MS)

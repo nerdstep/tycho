@@ -35,6 +35,8 @@ export function App() {
   /** What a small window shows. */
   const [small, setSmall] = useState<'player' | 'library'>('library')
   const [view, setView] = useView()
+  /** Counts the times someone asked for a scan, which the star field answers with a sonar. */
+  const [sonar, setSonar] = useState(0)
   const search = useRef<HTMLInputElement>(null)
 
   const run = useCallback((act: () => Promise<unknown>) => {
@@ -107,6 +109,7 @@ export function App() {
                 folders={library.folders}
                 isScanning={scan.running !== null}
                 onChange={() => void reload()}
+                onScan={() => setSonar((n) => n + 1)}
               />
               <Button
                 variant="outline"
@@ -154,6 +157,8 @@ export function App() {
                 sky={sky}
                 signal={signal}
                 current={songs.current}
+                sonar={sonar}
+                isScanning={scan.running !== null}
                 hidden={view !== 'stars' || album !== undefined || matches !== null}
                 onOpen={open}
               />

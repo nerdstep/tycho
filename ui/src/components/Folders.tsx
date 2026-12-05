@@ -18,15 +18,19 @@ export function Folders({
   folders,
   isScanning,
   onChange,
+  onScan,
 }: {
   folders: string[]
   isScanning: boolean
   onChange: () => void
+  /** When someone asks for music to be looked for. */
+  onScan: () => void
 }) {
   const run = useRun()
   const add = async () => {
     const folder = await api.chooseFolder()
     if (folder === null) return
+    onScan()
     await api.addFolder(folder)
     onChange()
   }
@@ -40,7 +44,13 @@ export function Folders({
         }
       />
       <DropdownMenuContent align="end" className="w-auto max-w-96 min-w-56">
-        <DropdownMenuItem disabled={isScanning} onClick={() => run(api.lookForChanges)}>
+        <DropdownMenuItem
+          disabled={isScanning}
+          onClick={() => {
+            onScan()
+            run(api.lookForChanges)
+          }}
+        >
           <RefreshCw />
           Look for new music
         </DropdownMenuItem>

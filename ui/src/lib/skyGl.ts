@@ -56,8 +56,11 @@ in float a_away;
 in float a_size;
 in float a_shade;
 in float a_bright;
+in float a_new;
 
 uniform float u_spread;
+uniform float u_ping;
+uniform float u_uncovered;
 uniform float u_grow;
 uniform float u_reveal;
 uniform float u_dpr;
@@ -67,6 +70,7 @@ out float v_bright;
 out float v_core;
 out float v_diameter;
 out float v_fog;
+out float v_ping;
 
 const float GLOW_BASE = ${GLOW[0].toFixed(4)};
 const float GLOW_BRIGHT = ${GLOW[1].toFixed(4)};
@@ -90,8 +94,23 @@ void main() {
   float angle = atan(a_pos.x, -a_pos.y);
   if (angle < 0.0) angle += 6.2831853;
   float shown = step(angle, u_reveal * 6.2831853);
+  // Music just found waits for the sonar to reach it.
+  float out_ = length(a_pos);
+  shown *= 1.0 - step(0.5, a_new) * step(u_uncovered, out_);
 
-  gl_PointSize = diameter * u_dpr * shown;
+  // The sonar lights up what it passes, and a little behind it.
+  float ping = 0.0;
+  if (u_ping > 0.0) {
+    float behind = u_ping - out_;
+    ping = behind >= 0.0 ? exp(-behind / 0.05) : exp(-pow(behind / 0.008, 2.0));
+  }
+  v_ping = ping;
+  core *= 1.0 + 0.8 * ping;
+  diameter *= 1.0 + 0.8 * ping;
+
+  gl_PointSize = diameter * u_dpr;
+  // A point is never smaller than a pixel, so one that isn't shown goes off the canvas.
+  if (shown < 0.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   v_kind = lit > 0.5 ? 2.0 : a_shade;
   v_bright = b;
   v_core = core;
@@ -109,6 +128,7 @@ in float v_bright;
 in float v_core;
 in float v_diameter;
 in float v_fog;
+in float v_ping;
 
 uniform vec3 u_uncharted;
 uniform vec3 u_foreground;
@@ -129,7 +149,9 @@ void main() {
   if (v_kind < 1.5) {
     // Dust, in two shades.
     vec3 shade = v_kind < 0.5 ? u_uncharted : mix(u_uncharted, u_foreground, 0.3);
-    float alpha = (v_kind < 0.5 ? 0.5 : 0.85) * v_fog * disc;
+    // Brighter and bluer as the sonar passes.
+    shade = mix(shade, u_data, v_ping * 0.8);
+    float alpha = min(1.0, (v_kind < 0.5 ? 0.5 : 0.85) * v_fog + v_ping * 0.6) * disc;
     color = vec4(shade * alpha, alpha);
     return;
   }
@@ -143,6 +165,7 @@ void main() {
     : t < 1.0 ? mix(u_data * 0.06, vec3(0.0), (t - 0.5) / 0.5)
     : vec3(0.0);
   light *= 0.1 + 0.4 * b;
+  light += u_data * v_ping * 0.5 * clamp(1.0 - t, 0.0, 1.0);
 
   // Those heard in the last week or so shine with four points.
   if (b > 0.78) {
@@ -320,6 +343,7 @@ export class StarLayer {
   private sky: Sky | null = null
   private count = 0
   private albums = 0
+  private waiting: boolean[] | null = null
 
   constructor(canvas: HTMLCanvasElement) {
     const gl = canvas.getContext('webgl2', { premultipliedAlpha: true, antialias: false })
@@ -359,8 +383,11 @@ export class StarLayer {
     return size
   }
 
-  /** Where the stars are, and which are charted. Each only when it changed. */
-  show(chart: Chart, sky: Sky) {
+  /**
+   * Where the stars are, which are charted, and which wait for the sonar, as new music it found.
+   * Each only when it changed.
+   */
+  show(chart: Chart, sky: Sky, waiting: boolean[] | null) {
     const { gl } = this
     if (chart !== this.chart) {
       const n = chart.stars.length
@@ -420,11 +447,25 @@ export class StarLayer {
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(indices), gl.STATIC_DRAW)
       gl.bindVertexArray(null)
     }
+    if (chart !== this.chart || waiting !== this.waiting) {
+      const flags = new Float32Array(chart.stars.length)
+      if (waiting?.length === flags.length)
+        for (const [i, is] of waiting.entries()) flags[i] = is ? 1 : 0
+      this.stars.fill('a_new', flags, 1)
+      this.waiting = waiting
+    }
     this.chart = chart
     this.sky = sky
   }
 
-  draw(f: Frame, c: Colors, reveal: number, dpr: number) {
+  /** `sonar` says how far out the sonar is, if it's out, and how far new stars are uncovered. */
+  draw(
+    f: Frame,
+    c: Colors,
+    reveal: number,
+    dpr: number,
+    sonar: { radius: number | null; uncovered: number } | null = null,
+  ) {
     const { gl } = this
     gl.viewport(0, 0, this.canvas.width, this.canvas.height)
     gl.clearColor(0, 0, 0, 0)
@@ -463,6 +504,8 @@ export class StarLayer {
     gl.uniform1f(stars.uniform('u_grow'), grow(f))
     gl.uniform1f(stars.uniform('u_reveal'), reveal)
     gl.uniform1f(stars.uniform('u_dpr'), dpr)
+    gl.uniform1f(stars.uniform('u_ping'), sonar?.radius ?? -1)
+    gl.uniform1f(stars.uniform('u_uncovered'), sonar ? sonar.uncovered : 99)
     gl.uniform3fv(stars.uniform('u_uncharted'), rgb(c.uncharted))
     gl.uniform3fv(stars.uniform('u_foreground'), rgb(c.foreground))
     gl.uniform3fv(stars.uniform('u_star'), rgb(c.star))
