@@ -1,0 +1,146 @@
+mod covers;
+mod desktop;
+mod library;
+mod media;
+mod player;
+mod store;
+
+use std::{path::PathBuf, sync::RwLock};
+
+use serde::{Deserialize, Serialize};
+use tauri::{Manager, RunEvent, WindowEvent};
+use tauri_plugin_window_state::StateFlags;
+use tycho_core::{Covers, Db, Deck, Library};
+
+/// What window-state remembers. Not visibility: the window only exists while it's open.
+const WINDOW_STATE: StateFlags = StateFlags::all().difference(StateFlags::VISIBLE);
+
+pub struct Tycho {
+    /// Everything that's kept is in here.
+    folder: PathBuf,
+    library: RwLock<Library>,
+    scans: library::Scans,
+    deck: Deck,
+    covers: Covers,
+}
+
+impl Tycho {
+    fn open_db(&self) -> anyhow::Result<Db> {
+        open_db(&self.folder)
+    }
+
+    fn save_settings(&self) {
+        let settings = Settings { volume: self.deck.state().volume };
+        if let Err(e) = store::save(&self.folder.join(SETTINGS), &settings) {
+            eprintln!("saving the settings failed: {e:#}");
+        }
+    }
+}
+
+/// Every thread that needs the database has a connection of its own.
+fn open_db(folder: &std::path::Path) -> anyhow::Result<Db> {
+    Db::open(&folder.join("tycho.db"))
+}
+
+const SETTINGS: &str = "settings.json";
+
+#[derive(Serialize, Deserialize)]
+struct Settings {
+    /// From 0 to 1.
+    volume: f32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { volume: 0.6 }
+    }
+}
+
+pub fn run() {
+    // A folder of its own for a test copy, which can then run next to the real one.
+    let test_folder = std::env::var_os("TYCHO_DATA_DIR").map(PathBuf::from);
+    let mut builder = tauri::Builder::default();
+    if test_folder.is_none() {
+        builder = builder
+            // Must be first: a second launch just opens the running app's window.
+            .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| desktop::show_main(app)))
+            .plugin(
+                tauri_plugin_window_state::Builder::default()
+                    .with_state_flags(WINDOW_STATE)
+                    .build(),
+            );
+    }
+    builder
+        .plugin(tauri_plugin_dialog::init())
+        .register_asynchronous_uri_scheme_protocol("cover", covers::serve)
+        .invoke_handler(tauri::generate_handler![
+            library::get_library,
+            library::search,
+            library::suggest_folder,
+            library::choose_folder,
+            library::add_folder,
+            library::forget_folder,
+            library::look_for_changes,
+            library::show_file,
+            player::get_player,
+            player::play,
+            player::play_now,
+            player::play_next,
+            player::add,
+            player::play_from,
+            player::remove,
+            player::clear,
+            player::shuffle,
+            player::back,
+            player::skip,
+            player::play_pause,
+            player::seek,
+            player::set_volume,
+            player::dismiss,
+        ])
+        .setup(move |app| {
+            let folder = match test_folder {
+                Some(folder) => folder,
+                None => app.path().app_data_dir()?,
+            };
+            let db = open_db(&folder)?;
+            let library = Library::new(db.songs()?);
+            let settings: Settings = store::load(&folder.join(SETTINGS));
+            let handle = app.handle().clone();
+            let deck = Deck::start(db, settings.volume, move |change| {
+                player::changed(&handle, change);
+            })?;
+            app.manage(Tycho {
+                covers: Covers::new(folder.join("covers")),
+                folder,
+                library: RwLock::new(library),
+                scans: Default::default(),
+                deck,
+            });
+            desktop::setup_tray(app.handle())?;
+            // There's music without it, too.
+            match media::MediaKeys::new(app.handle()) {
+                Ok(keys) => drop(app.manage(keys)),
+                Err(e) => eprintln!("media keys won't work: {e:#}"),
+            }
+            library::back_up(app.handle());
+            desktop::show_main(app.handle());
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("error while starting Tycho")
+        .run(|app, event| match event {
+            // Closing the window destroys it, which frees WebView2's memory. The music goes on,
+            // and the app stays in the tray. Quitting from there comes with an exit code.
+            RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
+            RunEvent::WindowEvent { event: WindowEvent::Destroyed, .. } => {
+                app.state::<Tycho>().save_settings();
+            }
+            RunEvent::Exit => {
+                let tycho = app.state::<Tycho>();
+                tycho.save_settings();
+                tycho.deck.shut_down();
+            }
+            _ => {}
+        });
+}

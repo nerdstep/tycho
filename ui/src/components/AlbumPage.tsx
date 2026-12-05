@@ -1,0 +1,119 @@
+import { ArrowLeft, ListPlus, ListStart, Play } from 'lucide-react'
+import { Fragment } from 'react'
+
+import { api, type Album } from '@/api'
+import { Button } from '@/components/ui/button'
+import { largeCover } from '@/lib/covers'
+import { count, span } from '@/lib/format'
+import { chartedOf } from '@/lib/stars'
+import { useRun, type Sky } from '@/lib/state'
+
+import { Cover } from './Cover'
+import { SongRow } from './SongRow'
+
+export function AlbumPage({
+  album,
+  sky,
+  playing,
+  back,
+  onBack,
+  onArtist,
+}: {
+  album: Album
+  sky: Sky
+  /** The song that's playing. */
+  playing: number | undefined
+  /** Where "back" goes. */
+  back: string
+  onBack: () => void
+  onArtist: (artist: string) => void
+}) {
+  const run = useRun()
+  const ids = album.songs.map((song) => song.id)
+  const charted = chartedOf(album, sky.heard)
+  const duration = album.songs.reduce((sum, song) => sum + song.durationMs, 0)
+  const discs = new Set(album.songs.map((song) => song.disc))
+  const facts = [album.year, count(album.songs.length, 'track'), span(duration)]
+
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto px-3 pt-1 pb-6 wide:px-5">
+      <button
+        type="button"
+        onClick={onBack}
+        className="flex h-7.5 items-center gap-1.5 rounded-lg pr-2 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
+        <ArrowLeft className="size-4.5" />
+        {back}
+      </button>
+      <div className="mt-2.5 mb-5 flex items-start gap-3.5 wide:items-end wide:gap-5.5">
+        <Cover
+          src={largeCover(album.id)}
+          album={album}
+          sky={sky}
+          className="w-28 shrink-0 wide:w-48"
+        />
+        <div className="min-w-0 select-text">
+          <h1 className="mb-1 text-2xl leading-tight text-balance">{album.title}</h1>
+          <button
+            type="button"
+            onClick={() => onArtist(album.artist)}
+            className="max-w-full truncate rounded outline-none hover:underline hover:underline-offset-3 focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            {album.artist}
+          </button>
+          <p className="text-muted-foreground">
+            {facts.filter((fact) => fact !== null).join(', ')}.{' '}
+            {charted === 0
+              ? 'Uncharted.'
+              : charted === album.songs.length
+                ? 'All charted.'
+                : `${charted} charted.`}
+          </p>
+          <div className="mt-3.5 flex flex-wrap gap-2">
+            <Button size="lg" className="px-3.5" onClick={() => run(() => api.play(ids))}>
+              <Play className="fill-current" />
+              Play
+            </Button>
+            <Button
+              size="lg"
+              variant="outline"
+              className="px-3.5"
+              onClick={() => run(() => api.playNext(ids))}
+            >
+              <ListStart />
+              Play next
+            </Button>
+            <Button
+              size="lg"
+              variant="outline"
+              className="px-3.5"
+              onClick={() => run(() => api.add(ids))}
+            >
+              <ListPlus />
+              Add to up next
+            </Button>
+          </div>
+        </div>
+      </div>
+      <ol>
+        {album.songs.map((song, i) => (
+          <Fragment key={song.id}>
+            {discs.size > 1 && song.disc !== album.songs[i - 1]?.disc && song.disc !== null && (
+              <li>
+                <h2 className="mt-5 mb-1.5 pl-3 text-base">Disc {song.disc}</h2>
+              </li>
+            )}
+            <SongRow
+              song={song}
+              sky={sky}
+              isPlaying={song.id === playing}
+              number={song.number}
+              about={song.artist === album.artist ? undefined : song.artist}
+              onPlay={() => run(() => api.play(ids.slice(i)))}
+            />
+          </Fragment>
+        ))}
+      </ol>
+    </div>
+  )
+}

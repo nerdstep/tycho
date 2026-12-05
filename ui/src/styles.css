@@ -1,0 +1,168 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/oxanium";
+@import "@fontsource-variable/dm-sans";
+
+/* Always dark, since brightness has a meaning here. */
+@custom-variant dark (&:is(.dark *));
+
+/* Too low for a large cover. */
+@custom-variant short (@media (height < 590px));
+
+/* shadcn tokens, with ROCI's dark palette. `primary` means "press this", and `data` is for
+   measurements. The last few are Tycho's own, for stars. */
+:root {
+  color-scheme: dark;
+  --radius: 0.75rem;
+
+  --background: #0b0d1a;
+  --foreground: #e8eaf5;
+  --card: #14172b;
+  --card-foreground: #e8eaf5;
+  --popover: #14172b;
+  --popover-foreground: #e8eaf5;
+  --primary: #f0833f;
+  --primary-foreground: #1c0d04;
+  --secondary: #1b1f38;
+  --secondary-foreground: #e8eaf5;
+  --muted: #1b1f38;
+  --muted-foreground: #8c90aa;
+  --accent: #2c2230;
+  --accent-foreground: #e8eaf5;
+  --destructive: #ff6b5e;
+  --border: #262a45;
+  --input: #2e3354;
+  --ring: #f0833f;
+  --warning: #ffb86b;
+  --data: #7cdcf7;
+  --data-track: #263a4f;
+  --scrollbar-thumb: #2e3354;
+
+  --uncharted: #6c739c;
+  --star: #e6f8ff;
+  --star-faded: #2c5066;
+}
+
+@theme inline {
+  /* Below this, there's only room for the player or the library. */
+  --breakpoint-wide: 45rem;
+
+  --font-sans: "DM Sans Variable", system-ui, sans-serif;
+  --font-heading: "Oxanium Variable", var(--font-sans);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-warning: var(--warning);
+  --color-data: var(--data);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+  button:not(:disabled),
+  input[type="range"]:not(:disabled) {
+    cursor: pointer;
+  }
+  html,
+  body,
+  #app {
+    height: 100%;
+  }
+  body {
+    @apply overflow-hidden bg-background font-sans text-sm text-foreground antialiased select-none;
+  }
+  h1,
+  h2,
+  h3 {
+    @apply font-heading font-medium;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--data) 30%, transparent);
+  }
+}
+
+@layer components {
+  /* As bright as `--lit` says, from 0 to 1. */
+  .cover img {
+    filter: brightness(calc(0.5 + 0.5 * var(--lit))) saturate(calc(0.4 + 0.6 * var(--lit)));
+    transition: filter 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .tile:is(:hover, :focus-within) .cover img {
+    filter: brightness(1) saturate(1);
+  }
+  /* It changes once a second then. */
+  .player .cover img {
+    transition: filter 1s linear;
+  }
+
+  /* Filled up to `--at`. */
+  .slider {
+    appearance: none;
+    display: block;
+    width: 100%;
+    height: 18px;
+    border-radius: 6px;
+    background: none;
+  }
+  .slider::-webkit-slider-runnable-track {
+    height: 5px;
+    border-radius: 3px;
+    background: linear-gradient(to right, var(--data) var(--at), var(--data-track) var(--at));
+  }
+  .slider::-webkit-slider-thumb {
+    appearance: none;
+    width: 13px;
+    height: 13px;
+    margin-top: -4px;
+    border-radius: 50%;
+    background: var(--foreground);
+    opacity: 0;
+  }
+  .slider:is(:hover, :focus-visible)::-webkit-slider-thumb {
+    opacity: 1;
+  }
+
+  .charted {
+    animation: charted 1.1s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
+
+/* The moment a star is charted. */
+@keyframes charted {
+  25% {
+    transform: scale(2.6);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

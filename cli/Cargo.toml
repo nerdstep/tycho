@@ -1,0 +1,12 @@
+[package]
+name = "tycho-cli"
+version = "0.0.0"
+description = "Tycho on the command line, for trying out the core"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+anyhow = "1"
+crossterm = "0.29"
+tycho-core = { path = "../core" }

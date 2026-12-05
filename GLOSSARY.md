@@ -1,0 +1,113 @@
+# Tycho
+
+A music player for rediscovering a collection you already own. These are the words it uses for music, for listening, and for the sky it draws from them.
+
+## The collection
+
+**Library**:
+The music Tycho knows about right now, from the folders it was given.
+_Avoid_: Collection (that's the person's, and includes what Tycho hasn't seen), database
+
+**Track**:
+A recording, recognized by its audio. It stays the same track when its file is moved, renamed or retagged.
+_Avoid_: Recording, file
+
+**Song**:
+A track as it appears in the library: one file, with that file's title, artist and place on an album. Two copies of a file are two songs of one track. People see the word "track" for both.
+_Avoid_: Entry
+
+**Copy**:
+Another song of the same track.
+_Avoid_: Duplicate
+
+**Album**:
+Songs that share a folder and an album name. A disc set is one album, even if its discs have folders and names of their own.
+_Avoid_: Release, record
+
+**Loose songs**:
+Songs without an album name. Those in the same folder are shown together, under the folder's name.
+
+## Listening
+
+**Play**:
+One time a track was started, however briefly.
+_Avoid_: Listen, scrobble
+
+**Heard**:
+Said of a play that covered half of the track or four minutes, whichever comes first. Pauses and skipped parts don't count.
+_Avoid_: Completed, finished
+
+**History**:
+Every play there ever was. It can't be rebuilt, unlike the library.
+
+**Up next**:
+What follows the current song, in order.
+_Avoid_: Queue, playlist
+
+**Picked**:
+Said of a play someone chose by song or album, as opposed to one from a shuffle or a suggestion.
+
+**Shuffle**:
+Songs at random, uncharted ones first, that keep coming until something else is played or up next is cleared.
+
+## The sky
+
+**Star**:
+A track, as Tycho shows it. Copies share one star.
+
+**Uncharted**:
+Said of a track that was never heard.
+_Avoid_: Unplayed, new
+
+**Charted**:
+Said of a track that was heard at least once. That never goes away again.
+_Avoid_: Played, discovered
+
+**Brightness**:
+How recently a charted track was heard. An album is as bright as its stars are together.
+
+**Fading**:
+Said of an album with charted stars that hasn't been heard for a month.
+_Avoid_: Forgotten, stale
+
+**Constellation**:
+What's drawn for an album without a cover, with one star for each song.
+
+**Star field**:
+The view of the whole library as stars. Not built yet.
+_Avoid_: Map, galaxy
+
+## Rediscovering
+
+None of this is built yet.
+
+**Daily signal**:
+The one album Tycho suggests each day, with the reason for it.
+_Avoid_: Recommendation, album of the day
+
+**Time dial**:
+Plays music from around a chosen release year.
+
+**Verdict**:
+An explicit choice about a track: keep, rest or retire. A skip isn't one.
+_Avoid_: Rating, like
+
+**Resting**:
+Left out of suggestions for a while.
+
+**Retired**:
+Left out of suggestions and the star field until it's brought back. The file stays.
+_Avoid_: Deleted, hidden
+
+## On screen
+
+**Window**:
+Where music is found and played. Closing it doesn't stop the music.
+
+**Player**:
+The part of the window with the current song, its controls and what's up next. In a small window, it's all there is.
+_Avoid_: Now playing, sidebar
+
+**Panel**:
+A small view of the player on the desktop, docked to ROCI's overlay. Not built yet.
+_Avoid_: Overlay (that's ROCI's), widget, mini player

@@ -1,0 +1,12 @@
+/target/
+/src-tauri/gen/schemas/
+node_modules/
+dist/
+
+# Databases and lists from real collections never go in the repo.
+*.db
+*.db-shm
+*.db-wal
+*.local.md
+# Made from a real collection, with its covers.
+/mockup/

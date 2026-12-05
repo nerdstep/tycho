@@ -1,0 +1,195 @@
+//! Album covers, from the music files or from pictures next to them.
+
+use std::{
+    collections::HashSet,
+    fs,
+    io::Cursor,
+    path::{Path, PathBuf},
+    time::UNIX_EPOCH,
+};
+
+use anyhow::{Context, Result};
+use image::{DynamicImage, ImageReader, codecs::jpeg::JpegEncoder, imageops::FilterType};
+use lofty::{
+    config::ParseOptions,
+    file::TaggedFileExt,
+    picture::{Picture, PictureType},
+    probe::Probe,
+};
+use sha2::{Digest, Sha256};
+
+/// Enough for an album in a list, on a sharp screen.
+const SMALL: u32 = 360;
+/// And for the one that's playing.
+const LARGE: u32 = 640;
+const QUALITY: u8 = 82;
+/// How many songs of a folder are asked. The rest is unlikely to know more.
+const ASKED: usize = 3;
+
+/// Finds covers, and keeps small ones so they aren't made twice.
+pub struct Covers(PathBuf);
+
+impl Covers {
+    pub fn new(folder: PathBuf) -> Self {
+        Self(folder)
+    }
+
+    /// A small JPEG for an album with these files, or `None` if there's no cover.
+    pub fn small(&self, files: &[&Path]) -> Result<Option<Vec<u8>>> {
+        let kept = self.0.join(format!("{}.jpg", name(files)));
+        if let Ok(jpeg) = fs::read(&kept) {
+            // An empty one says that there's none.
+            return Ok(Some(jpeg).filter(|jpeg| !jpeg.is_empty()));
+        }
+        let jpeg = find(files).map(|cover| square(cover, SMALL)).transpose()?;
+        fs::create_dir_all(&self.0)?;
+        // Under another name until it's complete.
+        let partial = kept.with_extension("partial");
+        fs::write(&partial, jpeg.as_deref().unwrap_or_default())?;
+        fs::rename(&partial, &kept)?;
+        Ok(jpeg)
+    }
+
+    /// A larger JPEG for a song. Its own cover comes first, as the songs of a compilation can
+    /// have different ones.
+    pub fn large(&self, song: &Path, album: &[&Path]) -> Result<Option<Vec<u8>>> {
+        embedded(song).or_else(|| find(album)).map(|cover| square(cover, LARGE)).transpose()
+    }
+}
+
+/// Another one when a song or something in its folder changes.
+fn name(files: &[&Path]) -> String {
+    let mut hash = Sha256::new();
+    for path in asked(files).into_iter().chain(folders(files)) {
+        let modified = fs::metadata(path).and_then(|metadata| metadata.modified()).ok();
+        let modified = modified.and_then(|at| at.duration_since(UNIX_EPOCH).ok());
+        hash.update(path.to_string_lossy().as_bytes());
+        hash.update(modified.unwrap_or_default().as_millis().to_le_bytes());
+    }
+    hash.finalize().iter().take(16).map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// The first few songs of each folder.
+fn asked<'a>(files: &[&'a Path]) -> Vec<&'a Path> {
+    let first = |folder| files.iter().filter(move |file| file.parent() == Some(folder)).take(ASKED);
+    folders(files).into_iter().flat_map(first).copied().collect()
+}
+
+fn folders<'a>(files: &[&'a Path]) -> Vec<&'a Path> {
+    let mut seen = HashSet::new();
+    files.iter().filter_map(|file| file.parent()).filter(|folder| seen.insert(*folder)).collect()
+}
+
+fn find(files: &[&Path]) -> Option<DynamicImage> {
+    asked(files).into_iter().find_map(embedded).or_else(|| {
+        let mut pictures = folders(files).into_iter().flat_map(pictures);
+        pictures.find_map(|path| decode(&fs::read(path).ok()?))
+    })
+}
+
+/// The picture in a music file.
+fn embedded(path: &Path) -> Option<DynamicImage> {
+    let options = ParseOptions::new().read_properties(false);
+    let file = Probe::open(path).ok()?.options(options).guess_file_type().ok()?.read().ok()?;
+    let mut pictures: Vec<&Picture> = file.tags().iter().flat_map(|tag| tag.pictures()).collect();
+    pictures.sort_by_key(|picture| picture.pic_type() != PictureType::CoverFront);
+    pictures.into_iter().find_map(|picture| decode(picture.data()))
+}
+
+/// The pictures in a folder, with the likeliest cover first.
+fn pictures(folder: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(folder) else { return Vec::new() };
+    let picture = |path: PathBuf| {
+        let extension = path.extension()?.to_str()?.to_lowercase();
+        let name = path.file_stem()?.to_str()?.to_lowercase();
+        let is_picture = ["jpg", "jpeg", "png"].contains(&extension.as_str());
+        is_picture.then(|| (unlikeliness(&name), name, path))
+    };
+    let mut found: Vec<_> = entries.flatten().filter_map(|entry| picture(entry.path())).collect();
+    found.sort();
+    found.into_iter().map(|(_, _, path)| path).collect()
+}
+
+fn unlikeliness(name: &str) -> u8 {
+    let has = |words: &[&str]| words.iter().any(|word| name.contains(word));
+    match () {
+        () if has(&["back", "inside", "inlay", "booklet", "small"]) => 2,
+        () if has(&["cover", "front", "folder"]) => 0,
+        () => 1,
+    }
+}
+
+fn decode(data: &[u8]) -> Option<DynamicImage> {
+    // By what's in it, as names and tags can be wrong about that.
+    ImageReader::new(Cursor::new(data)).with_guessed_format().ok()?.decode().ok()
+}
+
+/// The middle of it, if it isn't square. It's never made larger.
+fn square(cover: DynamicImage, size: u32) -> Result<Vec<u8>> {
+    let side = cover.width().min(cover.height());
+    let (x, y) = ((cover.width() - side) / 2, (cover.height() - side) / 2);
+    let mut cover = cover.crop_imm(x, y, side, side);
+    if side > size {
+        cover = cover.resize_exact(size, size, FilterType::CatmullRom);
+    }
+    let mut jpeg = Vec::new();
+    JpegEncoder::new_with_quality(&mut jpeg, QUALITY)
+        .encode_image(&cover.to_rgb8())
+        .context("making a smaller cover failed")?;
+    Ok(jpeg)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn picture(path: &Path, width: u32, height: u32) {
+        DynamicImage::new_rgb8(width, height).save(path).unwrap();
+    }
+
+    fn size(jpeg: &[u8]) -> (u32, u32) {
+        let cover = decode(jpeg).unwrap();
+        (cover.width(), cover.height())
+    }
+
+    #[test]
+    fn a_picture_next_to_the_songs_is_the_cover() {
+        let folder = tempfile::tempdir().unwrap();
+        let song = folder.path().join("a.mp3");
+        fs::write(&song, "no picture").unwrap();
+        picture(&folder.path().join("back.png"), 10, 10);
+        picture(&folder.path().join("Folder.jpg"), 900, 1000);
+        let kept = tempfile::tempdir().unwrap();
+        let covers = Covers::new(kept.path().into());
+
+        let small = covers.small(&[&song]).unwrap().unwrap();
+        assert_eq!(size(&small), (SMALL, SMALL));
+        assert_eq!(size(&covers.large(&song, &[&song]).unwrap().unwrap()), (LARGE, LARGE));
+        assert_eq!(covers.small(&[&song]).unwrap().unwrap(), small);
+        assert_eq!(fs::read_dir(kept.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_missing_cover_is_remembered() {
+        let folder = tempfile::tempdir().unwrap();
+        let song = folder.path().join("a.mp3");
+        fs::write(&song, "no picture").unwrap();
+        fs::write(folder.path().join("cover.jpg"), "not a picture").unwrap();
+        let kept = tempfile::tempdir().unwrap();
+        let covers = Covers::new(kept.path().into());
+        assert_eq!(covers.small(&[&song]).unwrap(), None);
+        assert_eq!(fs::read_dir(kept.path()).unwrap().count(), 1);
+        assert_eq!(covers.small(&[&song]).unwrap(), None);
+    }
+
+    #[test]
+    fn the_front_comes_first() {
+        let folder = tempfile::tempdir().unwrap();
+        for name in ["a.jpg", "AlbumArtSmall.jpg", "Front.PNG", "notes.txt"] {
+            fs::write(folder.path().join(name), "").unwrap();
+        }
+        let pictures = pictures(folder.path());
+        let names: Vec<_> = pictures.iter().map(|path| path.file_name().unwrap()).collect();
+        assert_eq!(names, ["Front.PNG", "a.jpg", "AlbumArtSmall.jpg"]);
+    }
+}

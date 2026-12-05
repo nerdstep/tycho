@@ -1,0 +1,248 @@
+import { Library as LibraryIcon, ListMusic, Search, Shuffle, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+
+import { api, type Scan } from './api'
+import { AlbumPage } from './components/AlbumPage'
+import { Albums } from './components/Albums'
+import { Folders, Reading, Welcome } from './components/Folders'
+import { IconButton } from './components/IconButton'
+import { Player } from './components/Player'
+import { FailedFiles, Problem } from './components/Problem'
+import { Results } from './components/Results'
+import { Button } from './components/ui/button'
+import { RunContext, useLibrary, useSearch, useSongs } from './lib/state'
+import { cn } from './lib/utils'
+
+export function App() {
+  const [failed, setFailed] = useState<string | null>(null)
+  const { library, places, scan, sky, reload } = useLibrary(setFailed)
+  const songs = useSongs()
+  const [query, setQuery] = useState('')
+  const matches = useSearch(query, library)
+  const [opened, setOpened] = useState<number | null>(null)
+  /** The last scan whose problems someone has seen. */
+  const [seen, setSeen] = useState<Scan | null>(null)
+  /** What a small window shows. */
+  const [small, setSmall] = useState<'player' | 'library'>('library')
+  const search = useRef<HTMLInputElement>(null)
+
+  const run = useCallback((act: () => Promise<unknown>) => {
+    setFailed(null)
+    act().catch((e: unknown) => setFailed(String(e)))
+  }, [])
+  const open = useCallback((album: number) => {
+    setOpened(album)
+    setSmall('library')
+  }, [])
+  const find = (text: string) => {
+    setOpened(null)
+    setQuery(text)
+  }
+
+  useKeys({
+    onBack: () => (opened === null ? setQuery('') : setOpened(null)),
+    onSearch: () => {
+      setSmall('library')
+      // Once it's there.
+      requestAnimationFrame(() => search.current?.select())
+    },
+  })
+
+  if (!library) {
+    return failed && <p className="p-8 text-warning select-text">{failed}</p>
+  }
+  const album = opened === null ? undefined : places.get(opened)?.album
+  const playing = songs.current?.song
+  const isEmpty = library.albums.length === 0
+  const isSeen = seen !== null && isSame(seen, scan)
+  const problem = failed ?? (isSeen ? null : scan.problem)
+
+  return (
+    <RunContext value={run}>
+      <div className="flex h-full">
+        <section
+          aria-label="Library"
+          className={cn('flex min-w-0 flex-1 flex-col', small === 'player' && 'max-wide:hidden')}
+        >
+          {!isEmpty && (
+            <div className="flex items-center gap-2 px-3 pt-4 pb-3 wide:gap-3 wide:px-5">
+              <Mark />
+              <label className="flex h-10 min-w-0 flex-1 items-center gap-2.5 rounded-lg border bg-card px-3 text-muted-foreground focus-within:border-input focus-within:ring-3 focus-within:ring-ring/50">
+                <Search className="size-4.5 shrink-0" />
+                <input
+                  ref={search}
+                  value={query}
+                  onChange={(e) => find(e.target.value)}
+                  placeholder="Search"
+                  aria-label="Search albums, artists and tracks"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="peer min-w-0 flex-1 bg-transparent text-foreground caret-primary outline-none select-text placeholder:text-muted-foreground"
+                />
+                {query === '' ? (
+                  <kbd className="rounded border border-input px-1.5 font-sans text-xs peer-focus:hidden max-wide:hidden">
+                    /
+                  </kbd>
+                ) : (
+                  <IconButton icon={X} label="Clear" size="icon-sm" onClick={() => find('')} />
+                )}
+              </label>
+              <Button className="h-10 px-3.5" onClick={() => run(api.shuffle)}>
+                <Shuffle className="size-4.5" />
+                Shuffle
+              </Button>
+              <Folders
+                folders={library.folders}
+                isScanning={scan.running !== null}
+                onChange={() => void reload()}
+              />
+              <Button
+                variant="outline"
+                aria-label="Show what’s playing"
+                className="size-10 wide:hidden"
+                onClick={() => setSmall('player')}
+              >
+                <ListMusic className="size-4.5" />
+              </Button>
+            </div>
+          )}
+          {problem && (
+            <Problem
+              text={problem}
+              className={cn('px-3 pb-3 wide:px-5', isEmpty && 'pt-3')}
+              onSeen={() => (failed === null ? setSeen(scan) : setFailed(null))}
+            />
+          )}
+          {scan.failed.length > 0 && !isSeen && (
+            <FailedFiles
+              files={scan.failed}
+              className={cn('px-3 pb-3 wide:px-5', isEmpty && 'pt-3')}
+              onSeen={() => setSeen(scan)}
+            />
+          )}
+          {isEmpty ? (
+            <Welcome scan={scan} onAdded={() => void reload()} />
+          ) : (
+            <>
+              {scan.running && scan.running[0] < scan.running[1] && (
+                <div className="px-3 pb-3 wide:px-5">
+                  <Reading running={scan.running} />
+                </div>
+              )}
+              <Albums
+                albums={library.albums}
+                sky={sky}
+                playing={songs.current?.album}
+                hidden={album !== undefined || matches !== null}
+                onOpen={open}
+              />
+              {matches && (
+                <Results
+                  query={query}
+                  matches={matches}
+                  places={places}
+                  sky={sky}
+                  playing={playing}
+                  hidden={album !== undefined}
+                  onOpen={open}
+                  onClear={() => {
+                    find('')
+                    search.current?.focus()
+                  }}
+                />
+              )}
+              {album && (
+                <AlbumPage
+                  key={album.id}
+                  album={album}
+                  sky={sky}
+                  playing={playing}
+                  back={matches ? 'Search results' : 'Albums'}
+                  onBack={() => setOpened(null)}
+                  onArtist={find}
+                />
+              )}
+            </>
+          )}
+        </section>
+        {(!isEmpty || songs.current) && (
+          <aside
+            aria-label="Player"
+            className={cn(
+              'flex w-full shrink-0 flex-col pt-4 wide:w-82 wide:border-l wide:bg-card/60',
+              small === 'library' && 'max-wide:hidden',
+            )}
+          >
+            <div className="px-4 pb-3 wide:hidden">
+              <Button
+                variant="outline"
+                size="lg"
+                className="w-full"
+                onClick={() => setSmall('library')}
+              >
+                <LibraryIcon />
+                Find music
+              </Button>
+            </div>
+            <Player songs={songs} places={places} sky={sky} onOpen={open} />
+          </aside>
+        )}
+      </div>
+    </RunContext>
+  )
+}
+
+/** Whether two scans had the same problems. */
+const isSame = (a: Scan, b: Scan) =>
+  a.problem === b.problem &&
+  a.failed.map((file) => file.path).join('|') === b.failed.map((file) => file.path).join('|')
+
+/** Space, "/" and the ways to go back, wherever the focus is. */
+function useKeys({ onBack, onSearch }: { onBack: () => void; onSearch: () => void }) {
+  const acts = useRef({ onBack, onSearch })
+  useEffect(() => {
+    acts.current = { onBack, onSearch }
+  })
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const { target } = e
+      if (!(target instanceof Element)) return
+      const isText = target.matches('input:not([type=range])')
+      const isMenu = target.closest('[role=menu]') !== null
+      if ((e.key === '/' && !isText) || (e.key === 'f' && e.ctrlKey)) {
+        e.preventDefault()
+        acts.current.onSearch()
+      } else if (e.key === 'Escape' && !isMenu) {
+        acts.current.onBack()
+      } else if (e.key === ' ' && !isText && !isMenu && !target.matches('button:focus-visible')) {
+        // Also after clicking a button, which would be pressed again otherwise.
+        e.preventDefault()
+        void api.playPause()
+      }
+    }
+    // The button on the side of a mouse.
+    const onMouse = (e: MouseEvent) => {
+      if (e.button !== 3) return
+      e.preventDefault()
+      acts.current.onBack()
+    }
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('mouseup', onMouse)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('mouseup', onMouse)
+    }
+  }, [])
+}
+
+/** The station from the app's icon, with its ring. */
+const Mark = () => (
+  <svg viewBox="0 0 64 64" className="hidden size-8.5 shrink-0 wide:block" aria-hidden>
+    <g transform="rotate(-28 32 32)" fill="none" strokeWidth="5">
+      <path d="M4 32a28 9 0 0 1 56 0" className="stroke-data" />
+      <circle cx="32" cy="32" r="18" className="fill-primary" />
+      <path d="M4 32a28 9 0 0 0 56 0" className="stroke-background" strokeWidth="10" />
+      <path d="M4 32a28 9 0 0 0 56 0" className="stroke-data" />
+    </g>
+  </svg>
+)

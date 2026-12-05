@@ -1,0 +1,35 @@
+[package]
+name = "tycho"
+version = "0.0.0"
+description = "A music player for rediscovering a collection you already own"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+name = "tycho_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.7", features = [] }
+
+[dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2.12", features = ["tray-icon"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2.5"
+tauri-plugin-window-state = "2.5"
+tycho-core = { path = "../core" }
+
+[dependencies.windows]
+version = "0.62"
+features = [
+    "Foundation",
+    "Media",
+    "Storage_Streams",
+    "Win32_Foundation",
+    "Win32_System_WinRT",
+    "Win32_UI_WindowsAndMessaging",
+]
