@@ -298,6 +298,9 @@ export class SkyCanvas {
       this.timer = window.setTimeout(this.kick, DRIFT_MS)
     } else if ((playing !== null || signal !== null) && !calm()) {
       this.timer = window.setTimeout(this.kick, SLOW_MS)
+    } else if (g.tilt > 0.3 && !calm()) {
+      // Nothing moves now, but the galaxy will start to drift, and needs waking for that.
+      this.timer = window.setTimeout(this.kick, Math.max(0, DRIFT_AFTER_MS - idle) + 20)
     }
   }
 }

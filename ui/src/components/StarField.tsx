@@ -166,17 +166,16 @@ export const StarField = memo(function StarField({
         tabIndex={0}
         role="application"
         aria-roledescription="star field"
-        aria-label={`Star field of ${number(chart.stars.length)} tracks, ${number(charted)} charted. The oldest music is in the middle, the newest at the rim, and each family of genres has its own region. Arrow keys move, or turn a galaxy. Plus and minus zoom, 0 goes back, T switches to a galaxy and back.`}
+        aria-label={`Star field of ${number(chart.stars.length)} tracks, ${number(charted)} charted. The oldest music is in the middle, the newest at the rim, and each family of genres has its own region. Arrow keys move, and with Shift lean it back and turn it. Plus and minus zoom, 0 goes back, T switches to a galaxy and back.`}
         className={cn(
           'absolute inset-0 touch-none outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset',
           !hover ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
         )}
         onContextMenu={(e) => e.preventDefault()}
         onPointerDown={(e) => {
-          // In a galaxy, dragging turns it and the right button moves it. On the flat chart,
-          // dragging moves it, and the right button leans it back into a galaxy. Shift swaps them.
-          const other = e.button === 2 || (e.button === 0 && e.shiftKey)
-          const turning = tilted ? !other : other
+          // The same everywhere: dragging moves it, and the right button, or the left one with
+          // Shift, leans it back into a galaxy and turns it.
+          const turning = e.button === 2 || (e.button === 0 && e.shiftKey)
           if (e.button !== 0 && !turning) return
           drag.current = { x: e.clientX, y: e.clientY, far: 0, turning }
           e.currentTarget.setPointerCapture(e.pointerId)
@@ -221,10 +220,11 @@ export const StarField = memo(function StarField({
         onKeyDown={(e) => {
           const step = 70
           const keys: Record<string, () => void> = {
-            ArrowLeft: () => (tilted ? turn(-step, 0) : pan(step, 0)),
-            ArrowRight: () => (tilted ? turn(step, 0) : pan(-step, 0)),
-            ArrowUp: () => (tilted ? turn(0, -step / 2) : pan(0, step)),
-            ArrowDown: () => (tilted ? turn(0, step / 2) : pan(0, -step)),
+            // With Shift, as with the mouse, they lean and turn it instead.
+            ArrowLeft: () => (e.shiftKey ? turn(-step, 0) : pan(step, 0)),
+            ArrowRight: () => (e.shiftKey ? turn(step, 0) : pan(-step, 0)),
+            ArrowUp: () => (e.shiftKey ? turn(0, -step / 2) : pan(0, step)),
+            ArrowDown: () => (e.shiftKey ? turn(0, step / 2) : pan(0, -step)),
             '+': () => zoom(1.5),
             '=': () => zoom(1.5),
             '-': () => zoom(1 / 1.5),
@@ -468,11 +468,14 @@ function Legend({
         </span>
         {tilted ? (
           <span className="max-wide:hidden">
-            Heard lately shines in the middle, the forgotten drift out. Drag to turn, right-drag to
-            move
+            Heard lately shines in the middle, the forgotten drift out. Right-drag to turn
           </span>
         ) : (
-          hint && <span className="max-wide:hidden">Scroll to zoom, drag to move</span>
+          hint && (
+            <span className="max-wide:hidden">
+              Scroll to zoom, drag to move, right-drag to lean it back
+            </span>
+          )
         )}
       </div>
     </div>
