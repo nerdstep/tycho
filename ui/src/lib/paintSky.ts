@@ -640,6 +640,8 @@ export interface Marks {
   /** Stars just charted, and when, by the clock of `paintOver`. */
   flares: { star: number; at: number }[]
   reveal: number
+  /** How much of the sweep's beam is left once it's round, fading from 1 to 0. */
+  afterglow?: number
   /** How far out the sonar is, while music is looked for. */
   ring?: number | null
 }
@@ -671,7 +673,9 @@ export function paintOver(
     ctx.stroke()
   }
 
-  if (marks.reveal < 1) {
+  const afterglow = marks.afterglow ?? 0
+  if (marks.reveal < 1 || afterglow > 0) {
+    ctx.globalAlpha = marks.reveal < 1 ? 1 : afterglow ** 1.5
     const sweep = marks.reveal * 2 * Math.PI
     if (f.flat) {
       const angle = sweep - Math.PI / 2
@@ -719,7 +723,8 @@ export function paintOver(
       else ctx.lineTo(at.x, at.y)
     }
     ctx.stroke()
-    return
+    ctx.globalAlpha = 1
+    if (marks.reveal < 1) return
   }
 
   const bright = (i: number) => {

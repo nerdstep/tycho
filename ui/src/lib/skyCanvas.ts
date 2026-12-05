@@ -22,6 +22,8 @@ import type { Sky } from './state'
 const SWEEP_MS = 1300
 /** And when switching back to it, so it doesn't keep anyone waiting. */
 const QUICK_SWEEP_MS = 800
+/** How long its beam takes to fade once it's round. */
+const AFTERGLOW_MS = 600
 /** And the flare of a star that was just charted. */
 const FLARE_MS = 1800
 /** A sonar pulse goes out from the core every so often while music is looked for, taking this
@@ -148,7 +150,7 @@ export class SkyCanvas {
       // The whole sky is new: it comes in with the first ring, instead of the opening sweep.
       this.sonar = { start: now, known: new Set(), changed: now, pulse: 0 }
       this.waiting = this.chart.stars.map(() => true)
-      this.opened = now - SWEEP_MS
+      this.opened = now - SWEEP_MS - AFTERGLOW_MS
     } else {
       const known = new Set(this.chart.stars.map((star) => star.track))
       this.sonar = { start: now, known, changed: null, pulse: 0 }
@@ -380,6 +382,8 @@ export class SkyCanvas {
     this.opened ||= now
     const swept = calm() ? 1 : Math.min(1, (now - this.opened) / this.sweep)
     const reveal = 1 - (1 - swept) ** 3
+    const afterglow =
+      swept < 1 || calm() ? 0 : Math.max(0, 1 - (now - this.opened - this.sweep) / AFTERGLOW_MS)
     const dpr = window.devicePixelRatio || 1
     for (const canvas of [back, stars.canvas, front, over]) {
       if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
@@ -411,9 +415,10 @@ export class SkyCanvas {
     this.flares = this.flares.filter((flare) => now - flare.at < FLARE_MS)
     const ctx = context(over)
     const ring = sonar?.radius ?? null
-    if (ctx) paintOver(ctx, f, scene, { ...this.pointed, flares: this.flares, reveal, ring }, now)
+    const marks = { ...this.pointed, flares: this.flares, reveal, afterglow, ring }
+    if (ctx) paintOver(ctx, f, scene, marks, now)
 
-    if (isMoving || reveal < 1 || this.flares.length > 0 || sonar) {
+    if (isMoving || reveal < 1 || afterglow > 0 || this.flares.length > 0 || sonar) {
       this.kick()
     } else if (drifting) {
       this.timer = window.setTimeout(this.kick, DRIFT_MS)
