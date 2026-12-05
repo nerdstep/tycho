@@ -67,26 +67,49 @@ fn plain_title(title: &str) -> &str {
     title
 }
 
-/// Asks, and again a little later if MusicBrainz is too busy, as it asks clients to.
+/// When MusicBrainz turns requests away for a while, as it does when it has too much to do.
+#[derive(Debug)]
+pub struct Busy;
+
+impl std::fmt::Display for Busy {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("MusicBrainz is too busy right now. Try again in a minute.")
+    }
+}
+
+impl std::error::Error for Busy {}
+
+/// How often to ask while MusicBrainz is too busy, which takes about 20 seconds in all.
+const TRIES: u64 = 6;
+
+/// Asks, and again a little later while MusicBrainz is too busy, as it asks clients to. It says
+/// how long to wait, and Tycho waits a little longer each time.
 fn search(query: &str) -> Result<String> {
-    let mut tries = 0;
-    loop {
+    let agent: ureq::Agent =
+        ureq::Agent::config_builder().http_status_as_error(false).build().into();
+    for tries in 1..=TRIES {
         wait_turn();
-        let asked = ureq::get(SEARCH)
+        let mut answer = agent
+            .get(SEARCH)
             .header("User-Agent", AGENT)
             .header("Accept", "application/json")
             .query("query", query)
             .query("limit", "10")
-            .call();
-        match asked {
-            Ok(mut answer) => return Ok(answer.body_mut().read_to_string()?),
-            Err(ureq::Error::StatusCode(503)) if tries < 3 => {
-                tries += 1;
-                thread::sleep(Duration::from_secs(2 * tries));
+            .call()
+            .context("MusicBrainz couldn't be reached")?;
+        let status = answer.status().as_u16();
+        match status {
+            200 => return Ok(answer.body_mut().read_to_string()?),
+            503 if tries < TRIES => {
+                let asked = answer.headers().get("retry-after");
+                let asked = asked.and_then(|value| value.to_str().ok()?.trim().parse().ok());
+                thread::sleep(Duration::from_secs(asked.unwrap_or(1).max(1) + tries));
             }
-            Err(e) => return Err(e).context("MusicBrainz couldn't be reached"),
+            503 => break,
+            status => anyhow::bail!("MusicBrainz answered with an error ({status})"),
         }
     }
+    Err(Busy.into())
 }
 
 /// No sooner than a second after the last one.

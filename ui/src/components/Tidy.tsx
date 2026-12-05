@@ -68,21 +68,22 @@ export function TidyPage({
   /** The gap being looked up online, and the one waiting for a yes to that. */
   const [looking, setLooking] = useState<string | null>(null)
   const [asking, setAsking] = useState<string | null>(null)
+  /** Why the last lookup didn't work, for the gap it was for. */
+  const [failed, setFailed] = useState<{ key: string; why: string } | null>(null)
   const tried = useRef(new Set<string>())
   const lookUp = useCallback(
-    (key: string) => {
-      // Once a visit, even if it fails.
-      if (tried.current.has(key)) return
+    (key: string, again = false) => {
+      // By itself only once a visit, as someone can always try again.
+      if (tried.current.has(key) && !again) return
       tried.current.add(key)
       setLooking(key)
-      run(() =>
-        api
-          .lookUp(key)
-          .then(onChange)
-          .finally(() => setLooking(null)),
-      )
+      setFailed(null)
+      api
+        .lookUp(key)
+        .then(onChange, (e: unknown) => setFailed({ key, why: String(e) }))
+        .finally(() => setLooking(null))
     },
-    [run, onChange],
+    [onChange],
   )
 
   return (
@@ -114,7 +115,9 @@ export function TidyPage({
           sky={sky}
           lookups={tidy.lookups}
           isLooking={looking === gap.key}
-          onLookUp={() => (tidy.lookups ? lookUp(gap.key) : setAsking(gap.key))}
+          lookupFailed={failed?.key === gap.key ? failed.why : null}
+          onLookUp={() => (tidy.lookups ? lookUp(gap.key, true) : setAsking(gap.key))}
+          onLookUpByItself={() => lookUp(gap.key)}
           onOpen={onOpen}
           onAccept={(value) => run(() => api.acceptGap(gap.key, value))}
           onSkip={() => run(() => api.skipGap(gap.key).then(onChange))}
@@ -188,7 +191,9 @@ function Question({
   sky,
   lookups,
   isLooking,
+  lookupFailed,
   onLookUp,
+  onLookUpByItself,
   onOpen,
   onAccept,
   onSkip,
@@ -199,7 +204,12 @@ function Question({
   /** Whether things may be looked up online, so it happens by itself. */
   lookups: boolean
   isLooking: boolean
+  /** Why looking it up didn't work, if it didn't. */
+  lookupFailed: string | null
+  /** When someone asks, which can be again. */
   onLookUp: () => void
+  /** Once it's allowed, as soon as it comes up. */
+  onLookUpByItself: () => void
   onOpen: (album: number) => void
   onAccept: (value: string | null) => void
   onSkip: () => void
@@ -210,8 +220,8 @@ function Question({
   useEffect(() => {
     if (asked.current || !gap.canLookUp || !lookups) return
     asked.current = true
-    onLookUp()
-  }, [gap.canLookUp, lookups, onLookUp])
+    onLookUpByItself()
+  }, [gap.canLookUp, lookups, onLookUpByItself])
   // Without a suggestion, there's nothing to take, so it starts as a question to answer.
   const [typing, setTyping] = useState(gap.open && gap.suggestion === null)
   const [value, setValue] = useState(gap.suggestion ?? '')
@@ -272,10 +282,13 @@ function Question({
             Looking it up at MusicBrainz…
           </p>
         ) : (
-          <Button variant="outline" size="sm" className="mt-2.5" onClick={onLookUp}>
-            <Globe />
-            Look it up online
-          </Button>
+          <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <Button variant="outline" size="sm" onClick={onLookUp}>
+              <Globe />
+              {lookupFailed ? 'Try again' : 'Look it up online'}
+            </Button>
+            {lookupFailed && <span className="text-warning">{lookupFailed}</span>}
+          </div>
         ))}
 
       <div className="mt-4">
