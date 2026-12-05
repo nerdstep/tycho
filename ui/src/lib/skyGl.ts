@@ -1,27 +1,62 @@
 import type { Colors, Frame } from './paintSky'
-import { GLOW, HALO, SPREAD, TWIST, EYE, grow, scatterOf } from './paintSky'
+import { EYE, GLOW, HALO, SPREAD, TWIST, awayOf, grow, scatterOf } from './paintSky'
 import type { Chart } from './sky'
 import { brightness } from './stars'
 import type { Sky } from './state'
 
 // The stars of the star field, drawn by the graphics card: every one in a single draw, however
 // many there are and however the view moves. Where each one goes is worked out the same way as
-// in paintSky.ts, which finds them again for the mouse and draws what's around them.
+// in paintSky.ts, which finds them again for the mouse and draws what's around them. In a
+// galaxy, a faint glow around each album adds up to a haze along the arms.
 
-const VERTEX = /* glsl */ `#version 300 es
-in vec2 a_pos;
-in vec2 a_middle;
-in float a_scatter;
-in float a_size;
-in float a_shade;
-in float a_bright;
-
+/** Where a point is on screen, the same as `project` in paintSky.ts. */
+const PLACE = /* glsl */ `
 uniform vec2 u_canvas;
 uniform vec2 u_center;
 uniform vec2 u_view;
 uniform float u_scale;
 uniform vec4 u_angles;
 uniform float u_lift;
+
+const float TWIST = ${TWIST.toFixed(4)};
+const float HALO = ${HALO.toFixed(4)};
+const float EYE = ${EYE.toFixed(4)};
+
+/** How far above or below the middle of the galaxy, for a place on the chart. */
+float height(vec2 middle, float scatter, float away) {
+  float thick = HALO * (0.45 + 1.4 * exp(-pow(length(middle) / 0.3, 2.0)));
+  return u_lift * scatter * thick * away;
+}
+
+/** Where it is on screen in pixels, and how much nearer than the middle. */
+vec3 place(vec2 p, float z) {
+  // Wound into an arm, the farther out the more.
+  float t = TWIST * u_lift * length(p);
+  vec2 q = vec2(p.x * cos(t) - p.y * sin(t), p.x * sin(t) + p.y * cos(t));
+  // Turned, tilted and seen in perspective.
+  vec2 d = q - u_view;
+  float sinTilt = u_angles.x, cosTilt = u_angles.y, sinTurn = u_angles.z, cosTurn = u_angles.w;
+  float rx = d.x * cosTurn - d.y * sinTurn;
+  float ry = d.x * sinTurn + d.y * cosTurn;
+  float far = -ry * sinTilt - z * cosTilt;
+  float near = EYE / max(0.3, EYE + far);
+  return vec3(u_center + vec2(rx, ry * cosTilt - z * sinTilt) * u_scale * near, near);
+}
+
+vec4 clip(vec2 s) {
+  return vec4(s.x / u_canvas.x * 2.0 - 1.0, 1.0 - s.y / u_canvas.y * 2.0, 0.0, 1.0);
+}
+`
+
+const STAR_VERTEX = /* glsl */ `#version 300 es
+in vec2 a_pos;
+in vec2 a_middle;
+in float a_scatter;
+in float a_away;
+in float a_size;
+in float a_shade;
+in float a_bright;
+
 uniform float u_spread;
 uniform float u_grow;
 uniform float u_reveal;
@@ -33,37 +68,18 @@ out float v_core;
 out float v_diameter;
 out float v_fog;
 
-const float TWIST = ${TWIST.toFixed(4)};
-const float HALO = ${HALO.toFixed(4)};
-const float EYE = ${EYE.toFixed(4)};
 const float GLOW_BASE = ${GLOW[0].toFixed(4)};
 const float GLOW_BRIGHT = ${GLOW[1].toFixed(4)};
+${PLACE}
 
 void main() {
   float lit = step(0.0, a_bright);
   float b = max(a_bright, 0.0);
 
   // Constellations open up when zoomed in.
-  vec2 p = a_middle + (a_pos - a_middle) * u_spread;
-
-  // Charted stars heard lately lie in the middle of the galaxy, the rest drift into the halo.
-  float thick = HALO * (0.45 + 1.4 * exp(-pow(length(a_pos) / 0.3, 2.0)));
-  float away = mix(1.0, 0.05 + 0.75 * ((1.0 - b) / 0.65), lit);
-  float z = u_lift * a_scatter * thick * away;
-
-  // Wound into an arm, the farther out the more.
-  float t = TWIST * u_lift * length(p);
-  vec2 q = vec2(p.x * cos(t) - p.y * sin(t), p.x * sin(t) + p.y * cos(t));
-
-  // Turned, tilted and seen in perspective.
-  vec2 d = q - u_view;
-  float sinTilt = u_angles.x, cosTilt = u_angles.y, sinTurn = u_angles.z, cosTurn = u_angles.w;
-  float rx = d.x * cosTurn - d.y * sinTurn;
-  float ry = d.x * sinTurn + d.y * cosTurn;
-  float far = -ry * sinTilt - z * cosTilt;
-  float near = EYE / max(0.3, EYE + far);
-  vec2 s = u_center + vec2(rx, ry * cosTilt - z * sinTilt) * u_scale * near;
-  gl_Position = vec4(s.x / u_canvas.x * 2.0 - 1.0, 1.0 - s.y / u_canvas.y * 2.0, 0.0, 1.0);
+  vec3 s = place(a_middle + (a_pos - a_middle) * u_spread, height(a_middle, a_scatter, a_away));
+  float near = s.z;
+  gl_Position = clip(s.xy);
 
   float core = mix(0.8, 1.15 + 1.6 * b, lit) * a_size * u_grow * near;
   float glow = core * (GLOW_BASE + GLOW_BRIGHT * b);
@@ -85,7 +101,7 @@ void main() {
 }
 `
 
-const FRAGMENT = /* glsl */ `#version 300 es
+const STAR_FRAGMENT = /* glsl */ `#version 300 es
 precision mediump float;
 
 in float v_kind;
@@ -144,7 +160,75 @@ void main() {
 }
 `
 
-const ATTRIBUTES = ['a_pos', 'a_middle', 'a_scatter', 'a_size', 'a_shade', 'a_bright'] as const
+const HAZE_VERTEX = /* glsl */ `#version 300 es
+in vec2 a_middle;
+in float a_scatter;
+in float a_away;
+in float a_count;
+
+uniform float u_dpr;
+uniform float u_zoom;
+
+out float v_away;
+out float v_strength;
+${PLACE}
+
+void main() {
+  vec3 s = place(a_middle, height(a_middle, a_scatter, a_away));
+  gl_Position = clip(s.xy);
+  // Wider for bigger albums, and in proportion to the galaxy, within what a point can be.
+  float reach = (0.045 + 0.01 * sqrt(a_count)) * u_scale * s.z;
+  gl_PointSize = min(2.0 * reach * u_dpr, 1000.0);
+  v_away = a_away;
+  // It fades as the view comes close, where the stars themselves are enough.
+  v_strength = u_lift * clamp(2.5 / u_zoom, 0.0, 1.0) * (0.6 + 0.4 * sqrt(a_count / 12.0));
+}
+`
+
+const HAZE_FRAGMENT = /* glsl */ `#version 300 es
+precision mediump float;
+
+in float v_away;
+in float v_strength;
+
+uniform vec3 u_uncharted;
+uniform vec3 u_data;
+
+out vec4 color;
+
+void main() {
+  float d = length(gl_PointCoord - 0.5) * 2.0;
+  // Soft all the way to its edge.
+  float alpha = exp(-d * d * 4.0) * (1.0 - smoothstep(0.8, 1.0, d)) * 0.07 * v_strength;
+  // Bluer where the music is heard, dimmer and greyer where it's forgotten.
+  vec3 tint = mix(u_data, u_uncharted, v_away) * (1.2 - 0.5 * v_away);
+  color = vec4(tint * alpha, 0.0);
+}
+`
+
+/** Spreads the haze, drawn small, over the whole canvas. */
+const SPREAD_VERTEX = /* glsl */ `#version 300 es
+out vec2 v_at;
+void main() {
+  // One triangle that covers the canvas.
+  vec2 corner = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  v_at = corner;
+  gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
+}
+`
+
+const SPREAD_FRAGMENT = /* glsl */ `#version 300 es
+precision mediump float;
+in vec2 v_at;
+uniform sampler2D u_haze;
+out vec4 color;
+void main() {
+  color = texture(u_haze, v_at);
+}
+`
+
+/** The haze is soft, so a quarter of the size in each direction loses nothing. */
+const HAZE_SCALE = 4
 
 const rgb = (hex: string) => {
   const value = Number.parseInt(hex.slice(1), 16)
@@ -162,59 +246,122 @@ function compile(gl: WebGL2RenderingContext, kind: number, source: string) {
   return shader
 }
 
-/** Draws the stars on a canvas of their own. */
-export class StarLayer {
+/** A program with its own buffers, kept in a vertex array of its own. */
+class Pass {
+  readonly program: WebGLProgram
+  readonly vertices: WebGLVertexArrayObject
   private gl: WebGL2RenderingContext
-  private program: WebGLProgram
   private buffers = new Map<string, WebGLBuffer>()
-  private order: WebGLBuffer
   private uniforms = new Map<string, WebGLUniformLocation | null>()
-  private chart: Chart | null = null
-  private sky: Sky | null = null
-  private count = 0
-  readonly canvas: HTMLCanvasElement
 
-  constructor(canvas: HTMLCanvasElement) {
-    const gl = canvas.getContext('webgl2', { premultipliedAlpha: true, antialias: false })
-    if (!gl) throw new Error('This computer can’t draw the stars')
+  constructor(gl: WebGL2RenderingContext, vertex: string, fragment: string) {
     this.gl = gl
-    this.canvas = canvas
     const program = gl.createProgram()
-    gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERTEX))
-    gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, FRAGMENT))
+    gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, vertex))
+    gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, fragment))
     gl.linkProgram(program)
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
       throw new Error(gl.getProgramInfoLog(program) ?? 'The stars could not be drawn')
     }
     this.program = program
-    for (const name of ATTRIBUTES) {
-      const buffer = gl.createBuffer()
-      this.buffers.set(name, buffer)
-    }
-    this.order = gl.createBuffer()
+    this.vertices = gl.createVertexArray()
   }
 
-  private fill(name: string, data: Float32Array, size: number) {
+  fill(name: string, data: Float32Array, size: number) {
     const { gl } = this
     const at = gl.getAttribLocation(this.program, name)
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffers.get(name) ?? null)
-    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW)
     if (at < 0) return
+    let buffer = this.buffers.get(name)
+    if (!buffer) {
+      buffer = gl.createBuffer()
+      this.buffers.set(name, buffer)
+    }
+    gl.bindVertexArray(this.vertices)
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW)
     gl.enableVertexAttribArray(at)
     gl.vertexAttribPointer(at, size, gl.FLOAT, false, 0, 0)
+    gl.bindVertexArray(null)
   }
 
-  private uniform(name: string) {
+  uniform(name: string) {
     if (!this.uniforms.has(name)) {
       this.uniforms.set(name, this.gl.getUniformLocation(this.program, name))
     }
     return this.uniforms.get(name) ?? null
   }
 
+  /** Where the view is, for `place`. */
+  look(f: Frame) {
+    const { gl } = this
+    gl.useProgram(this.program)
+    gl.uniform2f(this.uniform('u_canvas'), f.w, f.h)
+    gl.uniform2f(this.uniform('u_center'), f.cx, f.cy)
+    gl.uniform2f(this.uniform('u_view'), f.view.x, f.view.y)
+    gl.uniform1f(this.uniform('u_scale'), f.scale)
+    gl.uniform4f(this.uniform('u_angles'), f.sinTilt, f.cosTilt, f.sinTurn, f.cosTurn)
+    gl.uniform1f(this.uniform('u_lift'), f.lift)
+  }
+}
+
+/** Draws the stars on a canvas of their own. */
+export class StarLayer {
+  readonly canvas: HTMLCanvasElement
+  private gl: WebGL2RenderingContext
+  private stars: Pass
+  private haze: Pass
+  private spread: Pass
+  private order: WebGLBuffer
+  /** Where the haze is drawn small, and its size. */
+  private hazeTexture: WebGLTexture
+  private hazeBuffer: WebGLFramebuffer
+  private hazeSize = [0, 0]
+  private chart: Chart | null = null
+  private sky: Sky | null = null
+  private count = 0
+  private albums = 0
+
+  constructor(canvas: HTMLCanvasElement) {
+    const gl = canvas.getContext('webgl2', { premultipliedAlpha: true, antialias: false })
+    if (!gl) throw new Error('This computer can’t draw the stars')
+    this.gl = gl
+    this.canvas = canvas
+    this.stars = new Pass(gl, STAR_VERTEX, STAR_FRAGMENT)
+    this.haze = new Pass(gl, HAZE_VERTEX, HAZE_FRAGMENT)
+    this.spread = new Pass(gl, SPREAD_VERTEX, SPREAD_FRAGMENT)
+    this.order = gl.createBuffer()
+    this.hazeTexture = gl.createTexture()
+    this.hazeBuffer = gl.createFramebuffer()
+  }
+
+  /** The small canvas for the haze, the right size for this one. */
+  private hazeTarget() {
+    const { gl } = this
+    const size = [this.canvas.width, this.canvas.height].map((n) => Math.ceil(n / HAZE_SCALE))
+    if (size[0] !== this.hazeSize[0] || size[1] !== this.hazeSize[1]) {
+      gl.bindTexture(gl.TEXTURE_2D, this.hazeTexture)
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, size[0], size[1], 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.hazeBuffer)
+      gl.framebufferTexture2D(
+        gl.FRAMEBUFFER,
+        gl.COLOR_ATTACHMENT0,
+        gl.TEXTURE_2D,
+        this.hazeTexture,
+        0,
+      )
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      this.hazeSize = size
+    }
+    return size
+  }
+
   /** Where the stars are, and which are charted. Each only when it changed. */
   show(chart: Chart, sky: Sky) {
     const { gl } = this
-    gl.useProgram(this.program)
     if (chart !== this.chart) {
       const n = chart.stars.length
       const [pos, middle, size, shade] = [
@@ -230,24 +377,48 @@ export class StarLayer {
         size[i] = star.size
         shade[i] = (star.track * 2654435761) % 7 < 2 ? 1 : 0
       }
-      this.fill('a_pos', pos, 2)
-      this.fill('a_middle', middle, 2)
-      this.fill('a_scatter', scatterOf(chart), 1)
-      this.fill('a_size', size, 1)
-      this.fill('a_shade', shade, 1)
+      const scatter = scatterOf(chart)
+      this.stars.fill('a_pos', pos, 2)
+      this.stars.fill('a_middle', middle, 2)
+      this.stars.fill('a_scatter', scatter, 1)
+      this.stars.fill('a_size', size, 1)
+      this.stars.fill('a_shade', shade, 1)
       this.count = n
+
+      const albums = chart.albums.length
+      const [centers, heights, counts] = [
+        new Float32Array(2 * albums),
+        new Float32Array(albums),
+        new Float32Array(albums),
+      ]
+      for (const [i, placed] of chart.albums.entries()) {
+        centers.set([placed.x, placed.y], 2 * i)
+        heights[i] = scatter[placed.first]
+        counts[i] = placed.count
+      }
+      this.haze.fill('a_middle', centers, 2)
+      this.haze.fill('a_scatter', heights, 1)
+      this.haze.fill('a_count', counts, 1)
+      this.albums = albums
     }
     if (chart !== this.chart || sky !== this.sky) {
       const bright = new Float32Array(chart.stars.length)
+      const away = awayOf(chart, sky)
+      const eachAway = new Float32Array(chart.stars.length)
       for (const [i, star] of chart.stars.entries()) {
         const heardAt = sky.heard.get(star.track)
         bright[i] = heardAt === undefined ? -1 : brightness(heardAt, sky.now)
+        eachAway[i] = away[star.album]
       }
-      this.fill('a_bright', bright, 1)
+      this.stars.fill('a_bright', bright, 1)
+      this.stars.fill('a_away', eachAway, 1)
+      this.haze.fill('a_away', away, 1)
       // Dust first, then charted stars, the brightest last, so they're on top.
       const indices = [...bright.keys()].toSorted((a, b) => bright[a] - bright[b])
+      gl.bindVertexArray(this.stars.vertices)
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.order)
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(indices), gl.STATIC_DRAW)
+      gl.bindVertexArray(null)
     }
     this.chart = chart
     this.sky = sky
@@ -259,25 +430,46 @@ export class StarLayer {
     gl.clearColor(0, 0, 0, 0)
     gl.clear(gl.COLOR_BUFFER_BIT)
     if (this.count === 0) return
-    gl.useProgram(this.program)
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
-    gl.uniform2f(this.uniform('u_canvas'), f.w, f.h)
-    gl.uniform2f(this.uniform('u_center'), f.cx, f.cy)
-    gl.uniform2f(this.uniform('u_view'), f.view.x, f.view.y)
-    gl.uniform1f(this.uniform('u_scale'), f.scale)
-    gl.uniform4f(this.uniform('u_angles'), f.sinTilt, f.cosTilt, f.sinTurn, f.cosTurn)
-    gl.uniform1f(this.uniform('u_lift'), f.lift)
-    gl.uniform1f(this.uniform('u_spread'), SPREAD(f))
-    gl.uniform1f(this.uniform('u_grow'), grow(f))
-    gl.uniform1f(this.uniform('u_reveal'), reveal)
-    gl.uniform1f(this.uniform('u_dpr'), dpr)
-    gl.uniform3fv(this.uniform('u_uncharted'), rgb(c.uncharted))
-    gl.uniform3fv(this.uniform('u_foreground'), rgb(c.foreground))
-    gl.uniform3fv(this.uniform('u_star'), rgb(c.star))
-    gl.uniform3fv(this.uniform('u_faded'), rgb(c.starFaded))
-    gl.uniform3fv(this.uniform('u_data'), rgb(c.data))
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.order)
+
+    // The haze first, behind the stars, and only in a galaxy. It's drawn small, then spread.
+    if (f.lift > 0.02 && reveal >= 1) {
+      const [w, h] = this.hazeTarget()
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.hazeBuffer)
+      gl.viewport(0, 0, w, h)
+      gl.clear(gl.COLOR_BUFFER_BIT)
+      const { haze, spread } = this
+      haze.look(f)
+      gl.uniform1f(haze.uniform('u_dpr'), dpr / HAZE_SCALE)
+      gl.uniform1f(haze.uniform('u_zoom'), f.view.zoom)
+      gl.uniform3fv(haze.uniform('u_uncharted'), rgb(c.uncharted))
+      gl.uniform3fv(haze.uniform('u_data'), rgb(c.data))
+      gl.bindVertexArray(haze.vertices)
+      gl.drawArrays(gl.POINTS, 0, this.albums)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      gl.viewport(0, 0, this.canvas.width, this.canvas.height)
+      gl.useProgram(spread.program)
+      gl.activeTexture(gl.TEXTURE0)
+      gl.bindTexture(gl.TEXTURE_2D, this.hazeTexture)
+      gl.uniform1i(spread.uniform('u_haze'), 0)
+      gl.bindVertexArray(spread.vertices)
+      gl.drawArrays(gl.TRIANGLES, 0, 3)
+    }
+
+    const { stars } = this
+    stars.look(f)
+    gl.uniform1f(stars.uniform('u_spread'), SPREAD(f))
+    gl.uniform1f(stars.uniform('u_grow'), grow(f))
+    gl.uniform1f(stars.uniform('u_reveal'), reveal)
+    gl.uniform1f(stars.uniform('u_dpr'), dpr)
+    gl.uniform3fv(stars.uniform('u_uncharted'), rgb(c.uncharted))
+    gl.uniform3fv(stars.uniform('u_foreground'), rgb(c.foreground))
+    gl.uniform3fv(stars.uniform('u_star'), rgb(c.star))
+    gl.uniform3fv(stars.uniform('u_faded'), rgb(c.starFaded))
+    gl.uniform3fv(stars.uniform('u_data'), rgb(c.data))
+    gl.bindVertexArray(stars.vertices)
     gl.drawElements(gl.POINTS, this.count, gl.UNSIGNED_INT, 0)
+    gl.bindVertexArray(null)
   }
 }

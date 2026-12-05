@@ -126,6 +126,10 @@ export const StarField = memo(function StarField({
     setPointed(null)
     setMoved(true)
   }
+  const turn = (dx: number, dy: number) => {
+    canvas.orbit(dx, dy, false)
+    setPointed(null)
+  }
   const pan = (dx: number, dy: number) => {
     canvas.pan(dx, dy)
     setPointed(null)
@@ -162,15 +166,17 @@ export const StarField = memo(function StarField({
         tabIndex={0}
         role="application"
         aria-roledescription="star field"
-        aria-label={`Star field of ${number(chart.stars.length)} tracks, ${number(charted)} charted. The oldest music is in the middle, the newest at the rim, and each family of genres has its own region. Arrow keys move, plus and minus zoom, 0 goes back.`}
+        aria-label={`Star field of ${number(chart.stars.length)} tracks, ${number(charted)} charted. The oldest music is in the middle, the newest at the rim, and each family of genres has its own region. Arrow keys move, or turn a galaxy. Plus and minus zoom, 0 goes back, T switches to a galaxy and back.`}
         className={cn(
           'absolute inset-0 touch-none outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset',
           !hover ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
         )}
         onContextMenu={(e) => e.preventDefault()}
         onPointerDown={(e) => {
-          // The right button, or the left one with Shift, turns and tilts the dial.
-          const turning = e.button === 2 || (e.button === 0 && e.shiftKey)
+          // In a galaxy, dragging turns it and the right button moves it. On the flat chart,
+          // dragging moves it, and the right button leans it back into a galaxy. Shift swaps them.
+          const other = e.button === 2 || (e.button === 0 && e.shiftKey)
+          const turning = tilted ? !other : other
           if (e.button !== 0 && !turning) return
           drag.current = { x: e.clientX, y: e.clientY, far: 0, turning }
           e.currentTarget.setPointerCapture(e.pointerId)
@@ -215,10 +221,10 @@ export const StarField = memo(function StarField({
         onKeyDown={(e) => {
           const step = 70
           const keys: Record<string, () => void> = {
-            ArrowLeft: () => pan(step, 0),
-            ArrowRight: () => pan(-step, 0),
-            ArrowUp: () => pan(0, step),
-            ArrowDown: () => pan(0, -step),
+            ArrowLeft: () => (tilted ? turn(-step, 0) : pan(step, 0)),
+            ArrowRight: () => (tilted ? turn(step, 0) : pan(-step, 0)),
+            ArrowUp: () => (tilted ? turn(0, -step / 2) : pan(0, step)),
+            ArrowDown: () => (tilted ? turn(0, step / 2) : pan(0, -step)),
             '+': () => zoom(1.5),
             '=': () => zoom(1.5),
             '-': () => zoom(1 / 1.5),
@@ -462,7 +468,8 @@ function Legend({
         </span>
         {tilted ? (
           <span className="max-wide:hidden">
-            Heard lately shines in the middle, the forgotten drift out. Right-drag to turn
+            Heard lately shines in the middle, the forgotten drift out. Drag to turn, right-drag to
+            move
           </span>
         ) : (
           hint && <span className="max-wide:hidden">Scroll to zoom, drag to move</span>

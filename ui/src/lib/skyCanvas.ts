@@ -165,13 +165,14 @@ export class SkyCanvas {
     this.kick()
   }
 
-  /** Turns and tilts the dial by pixels of dragging, straight away. */
-  orbit(dx: number, dy: number) {
+  /** Turns and tilts the dial by pixels of dragging, straight away. Without `now`, it eases. */
+  orbit(dx: number, dy: number, now = true) {
     this.touched = performance.now()
     const g = this.goal
-    g.turn += dx * 0.006
-    g.tilt = Math.min(MOST_TILT, Math.max(0, g.tilt - dy * 0.005))
-    Object.assign(this.view, g)
+    // As if grabbing it: the near side follows the mouse, and dragging down leans it back.
+    g.turn -= dx * 0.006
+    g.tilt = Math.min(MOST_TILT, Math.max(0, g.tilt + dy * 0.005))
+    if (now) Object.assign(this.view, g)
     this.dirty = true
     this.kick()
   }

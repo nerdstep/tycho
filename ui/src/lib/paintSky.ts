@@ -110,15 +110,21 @@ export function toChart(f: Frame, x: number, y: number) {
   }
 }
 
-/** Where each star is in the halo, from -1 to 1, mostly near 0. The same every time. */
+/**
+ * Where each star is in the halo, from about -1 to 1, mostly near 0. An album's stars are nearly
+ * at one height, so its constellation stays a small shape. The same every time.
+ */
 const scatters = new WeakMap<Chart, Float32Array>()
 export function scatterOf(chart: Chart) {
   let found = scatters.get(chart)
   if (!found) {
     found = new Float32Array(chart.stars.length)
-    for (const [i, star] of chart.stars.entries()) {
-      const next = random(star.track * 31 + 7)
-      found[i] = (next() + next() + next() - 1.5) / 1.5
+    for (const placed of chart.albums) {
+      const next = random(placed.album.id * 31 + 7)
+      const height = (next() + next() + next() - 1.5) / 1.5
+      for (let i = placed.first; i < placed.first + placed.count; i++) {
+        found[i] = height * (1 + (next() - 0.5) * 0.12)
+      }
     }
     scatters.set(chart, found)
   }
@@ -126,16 +132,36 @@ export function scatterOf(chart: Chart) {
 }
 
 /**
- * How far a star is above or below the middle of the galaxy. Stars heard lately lie in the bright
- * middle, and the uncharted and long-faded drift out into the halo. The halo is thickest at the
- * core, where the oldest music is.
+ * How forgotten each album is, from about 0 for one heard lately to 1 for an uncharted one: how
+ * far out into the halo it drifts. By the album's stars together.
  */
-export function heightOf(f: Frame, chart: Chart, i: number, bright: number | null) {
+const forgotten = new WeakMap<Sky, { chart: Chart; away: Float32Array }>()
+export function awayOf(chart: Chart, sky: Sky) {
+  const found = forgotten.get(sky)
+  if (found?.chart === chart) return found.away
+  const away = new Float32Array(chart.albums.length)
+  for (const [n, placed] of chart.albums.entries()) {
+    let sum = 0
+    for (let i = placed.first; i < placed.first + placed.count; i++) {
+      const heardAt = sky.heard.get(chart.stars[i].track)
+      sum += heardAt === undefined ? 1 : 0.05 + 0.75 * ((1 - brightness(heardAt, sky.now)) / 0.65)
+    }
+    away[n] = sum / placed.count
+  }
+  forgotten.set(sky, { chart, away })
+  return away
+}
+
+/**
+ * How far a star is above or below the middle of the galaxy. Albums heard lately lie in the
+ * bright middle, and the uncharted and long-faded drift out into the halo. The halo is thickest
+ * at the core, where the oldest music is.
+ */
+export function heightOf(f: Frame, chart: Chart, sky: Sky, i: number) {
   if (f.lift === 0) return 0
-  const star = chart.stars[i]
-  const thick = HALO * (0.45 + 1.4 * Math.exp(-((Math.hypot(star.x, star.y) / 0.3) ** 2)))
-  const away = bright === null ? 1 : 0.05 + 0.75 * ((1 - bright) / 0.65)
-  return f.lift * scatterOf(chart)[i] * thick * away
+  const placed = chart.albums[chart.stars[i].album]
+  const thick = HALO * (0.45 + 1.4 * Math.exp(-((Math.hypot(placed.x, placed.y) / 0.3) ** 2)))
+  return f.lift * scatterOf(chart)[i] * thick * awayOf(chart, sky)[chart.stars[i].album]
 }
 
 /** A circle around the middle of the chart, at `radius`, from one angle to another. */
@@ -396,10 +422,8 @@ export function paintBack(ctx: CanvasRenderingContext2D, f: Frame, scene: Scene,
 
 /** Where each star is on screen, for the mouse, or NaN if it's off it. */
 export function placeStars(f: Frame, { chart, sky }: Scene, places: Float32Array) {
-  for (const [i, star] of chart.stars.entries()) {
-    const heardAt = sky.heard.get(star.track)
-    const bright = heardAt === undefined ? null : brightness(heardAt, sky.now)
-    const at = starAt(f, chart, i, heightOf(f, chart, i, bright))
+  for (let i = 0; i < chart.stars.length; i++) {
+    const at = starAt(f, chart, i, heightOf(f, chart, sky, i))
     const off = at.x < -40 || at.y < -40 || at.x > f.w + 40 || at.y > f.h + 40
     places[2 * i] = off ? Number.NaN : at.x
     places[2 * i + 1] = at.y
@@ -445,21 +469,14 @@ export function paintFront(ctx: CanvasRenderingContext2D, f: Frame, scene: Scene
     }
   }
 
+  if (f.lift > 0.5) armNames(ctx, f, scene)
+
   const band = 19
   ctx.lineWidth = 2
   for (const wedge of chart.wedges) {
     const charted = wedge.tracks.filter((track) => sky.heard.has(track)).length
     const angle = (wedge.from + wedge.to) / 2
-    if (f.lift > 0.5) {
-      ctx.globalAlpha = Math.min(1, (f.lift - 0.5) * 2) * 0.9
-      ctx.font = `600 10.5px ${HEADING}`
-      ctx.letterSpacing = '2px'
-      ctx.fillStyle = c.muted
-      ctx.textAlign = 'center'
-      const at = polar(f, angle, 1.06)
-      ctx.fillText(REGIONS[wedge.region].toUpperCase(), at.x, at.y)
-      continue
-    }
+    if (f.lift > 0.5) continue
     ctx.globalAlpha = rimmed * (1 - 2 * f.lift)
     ctx.strokeStyle = c.dataTrack
     ctx.beginPath()
@@ -507,12 +524,13 @@ export function paintFront(ctx: CanvasRenderingContext2D, f: Frame, scene: Scene
   ctx.letterSpacing = '0px'
   ctx.globalAlpha = shown
 
-  // The years, up the gap at the top.
+  // The years, up the gap at the top. They'd only confuse on the arms of a galaxy.
+  ctx.globalAlpha = Math.min(1, reveal * 1.6) * Math.max(0, 1 - 2 * f.lift)
   ctx.font = `500 10px ${SANS}`
   ctx.textAlign = 'center'
   ctx.fillStyle = fade(c.data, 0.75)
   let previous: { x: number; y: number } | null = null
-  for (const ring of chart.rings) {
+  for (const ring of f.lift < 0.5 ? chart.rings : []) {
     const at = polar(f, 0, ring.radius)
     if (previous && Math.hypot(previous.x - at.x, previous.y - at.y) < 16) continue
     previous = at
@@ -524,6 +542,31 @@ export function paintFront(ctx: CanvasRenderingContext2D, f: Frame, scene: Scene
     label(ctx, 'No year', at.x, at.y + 13 * at.near * f.cosTilt, behind)
   }
   ctx.globalAlpha = 1
+}
+
+/** The names of regions at the ends of a galaxy's arms, the biggest first, moved apart to fit. */
+function armNames(ctx: CanvasRenderingContext2D, f: Frame, { chart, c }: Scene) {
+  ctx.globalAlpha = Math.min(1, (f.lift - 0.5) * 2) * 0.9
+  ctx.font = `600 10.5px ${HEADING}`
+  ctx.letterSpacing = '2px'
+  ctx.fillStyle = c.muted
+  ctx.textAlign = 'center'
+  const taken: { x: number; y: number; w: number }[] = []
+  const biggest = chart.wedges.toSorted((a, b) => b.tracks.length - a.tracks.length)
+  for (const wedge of biggest) {
+    const name = REGIONS[wedge.region].toUpperCase()
+    const width = ctx.measureText(name).width + 12
+    const at = polar(f, (wedge.from + wedge.to) / 2, 1.06)
+    const free = [0, -14, 14, -28, 28]
+      .map((dy) => at.y + dy)
+      .find((y) =>
+        taken.every((o) => Math.abs(o.y - y) > 14 || Math.abs(o.x - at.x) > (o.w + width) / 2),
+      )
+    if (free === undefined) continue
+    taken.push({ x: at.x, y: free, w: width })
+    ctx.fillText(name, at.x, free)
+  }
+  ctx.letterSpacing = '0px'
 }
 
 /** As many as fit without overlapping, the brightest first. */
@@ -549,13 +592,7 @@ function albumNames(
     if (charted === 0 && !all) return []
     const bright = sum / placed.count
     // Beside its stars, wherever they are in the halo.
-    let height = 0
-    for (let i = placed.first; i < placed.first + placed.count; i++) {
-      const heardAt = sky.heard.get(chart.stars[i].track)
-      const each = heardAt === undefined ? null : brightness(heardAt, sky.now)
-      height += heightOf(f, chart, i, each) / placed.count
-    }
-    const at = project(f, placed.x, placed.y, height)
+    const at = project(f, placed.x, placed.y, heightOf(f, chart, sky, placed.first))
     if (at.x < 0 || at.y < 0 || at.x > f.w || at.y > f.h) return []
     return [{ placed, index, at, bright, rank: bright * 100 + placed.count }]
   })
@@ -633,7 +670,7 @@ export function paintOver(
     const heardAt = sky.heard.get(chart.stars[i].track)
     return heardAt === undefined ? null : brightness(heardAt, sky.now)
   }
-  const place = (i: number) => starAt(f, chart, i, heightOf(f, chart, i, bright(i)))
+  const place = (i: number) => starAt(f, chart, i, heightOf(f, chart, sky, i))
   const lines = (album: number, color: string, width = 1) => {
     const placed = chart.albums[album]
     ctx.strokeStyle = color

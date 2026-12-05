@@ -150,12 +150,13 @@ The whole library on one round chart, like a planisphere. A button next to the s
 
 #### The galaxy
 
-A button next to the zoom buttons, or T, leans the chart back into a galaxy. The flat chart is what it looks like from straight above.
+A button next to the zoom buttons, or T, leans the chart back into a galaxy. The flat chart is what it looks like from straight above, and it's what the star field opens with, as it's the easiest to read.
 
-- **Regions wind into spiral arms** as it leans back, and unwind as it comes back flat. Their names are at the ends of the arms, and the rim fades away.
-- **How far a star is from the middle of the disc is how forgotten it is.** Stars heard lately lie in the bright middle. Uncharted and long-faded ones drift out into the haze above and below it, which is thickest around the core, where the oldest music is. Where exactly each one is in the haze is only for looks.
-- **Right-dragging,** or dragging with Shift, turns it and leans it further, as far as seeing it edge-on.
-- **Left alone for 4 seconds, it drifts round,** about once in two and a half minutes, 30 times a second. That's about 4% of one core.
+- **Regions wind into spiral arms** as it leans back, and unwind as it comes back flat. Their names are at the ends of the arms, moved apart where they'd overlap, and the rim and the years fade away.
+- **How far an album is from the middle of the disc is how forgotten it is.** Albums heard lately lie in the bright middle. Uncharted and long-faded ones drift out into the haze above and below it, which is thickest around the core, where the oldest music is. An album's stars stay together at one height, so its constellation keeps its shape. Whether it's above or below, and exactly how far, is only for looks.
+- **A faint glow around each album** adds up to a haze along the arms: bluer where the music is heard, greyer where it's forgotten. It's drawn at a quarter of the size and spread out, as it's soft anyway, and fades when zoomed in.
+- **Dragging turns it as if grabbing it:** the near side follows the mouse, and dragging down leans it back, as far as edge-on. Right-dragging, or dragging with Shift, moves it. The arrow keys turn it too. On the flat chart, dragging moves it, and right-dragging leans it back into a galaxy.
+- **Left alone for 4 seconds, it drifts round,** about once in two and a half minutes, 30 times a second. That's about 6% of one core.
 - **For now, a "Pretend history" button** makes up a year of listening on screen, without saving it, to judge what it looks like with many charted stars. It goes before Tycho is public.
 
 ### The panel
@@ -208,4 +209,3 @@ Done when it's the player used every day.
 
 - How fast should a star fade? Start with a guess, and change it once there's some history.
 - Should the star field show the map by sound from milestone 3 as another layout, or replace the regions?
-- Should the galaxy be what the star field opens with?
