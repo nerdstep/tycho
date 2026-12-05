@@ -148,7 +148,7 @@ export function useSearch(query: string, library: Library | null) {
 
 /** The gaps in the tags and what was fixed, looked at again whenever the library changes. */
 export function useTidy(library: Library | null, onError: (e: string) => void) {
-  const [tidy, setTidy] = useState<Tidy>({ gaps: [], decisions: [] })
+  const [tidy, setTidy] = useState<Tidy>({ gaps: [], decisions: [], lookups: false })
   const refresh = useCallback(
     () => api.getTidy().then(setTidy, (e: unknown) => onError(String(e))),
     [onError],

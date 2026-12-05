@@ -31,6 +31,7 @@ tycho-cli history            The last plays
 tycho-cli stats              How much of the collection is charted
 tycho-cli issues             Files whose tags could use some attention
 tycho-cli gaps               What Tycho would ask to tidy, and what it suggests
+tycho-cli lookup <a> | <b>   What MusicBrainz knows of album <b> by artist <a>
 
 --volume <0-100> sets how loud it starts. Keys while playing:
 space  pause      n  next      left/right  10 seconds      up/down  volume      q  quit
@@ -81,6 +82,15 @@ fn run() -> Result<()> {
         "stats" => stats(&open(&folder)?),
         "issues" => issues(&open(&folder)?),
         "gaps" => gaps(&open(&folder)?),
+        "lookup" => {
+            let (artist, album) = words.split_once('|').context("Say \"artist | album\".")?;
+            let artist = Some(artist.trim()).filter(|artist| !artist.is_empty());
+            match tycho_core::lookup::album(artist, album.trim())? {
+                Some(known) => println!("{known:?}"),
+                None => println!("MusicBrainz doesn't know it."),
+            }
+            Ok(())
+        }
         "help" | "--help" | "-h" => {
             println!("{HELP}");
             Ok(())

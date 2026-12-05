@@ -130,8 +130,12 @@ export interface Gap {
   evidence: string[]
   /** One value for everything, or null if each song gets its own. */
   suggestion: string | null
+  /** Other values the evidence points to, to take with one click instead. */
+  alternatives: string[]
   /** Whether someone can give a value of their own. */
   open: boolean
+  /** Whether looking it up online might fill it, which it hasn't been yet. */
+  canLookUp: boolean
   changes: Change[]
 }
 
@@ -162,6 +166,8 @@ export interface Tidy {
   gaps: Gap[]
   /** The latest first. */
   decisions: Decision[]
+  /** Whether things may be looked up online. */
+  lookups: boolean
 }
 
 export interface Heard {
@@ -190,6 +196,10 @@ export const api = {
   acceptGap: (key: string, value: string | null = null) =>
     invoke<void>('accept_gap', { key, value }),
   skipGap: (key: string) => invoke<void>('skip_gap', { key }),
+  /** Yes or no to looking things up online. */
+  allowLookups: (allowed: boolean) => invoke<void>('allow_lookups', { allowed }),
+  /** At MusicBrainz, once that's allowed. */
+  lookUp: (key: string) => invoke<Tidy>('look_up', { key }),
   /** One decision, or all of them. What was applied is written back into the files. */
   undoFixes: (at: number | null = null) => invoke<Written>('undo_fixes', { at }),
   /** What applying, or undoing what was applied, would write into the files. */

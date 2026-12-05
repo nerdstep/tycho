@@ -3,11 +3,13 @@ import {
   ArrowRight,
   Check,
   FileCheck,
+  Globe,
   HardDriveDownload,
+  LoaderCircle,
   Pencil,
   Undo2,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import {
   api,
@@ -63,6 +65,25 @@ export function TidyPage({
   const next = tidy.gaps.slice(1, 4)
   /** What came of the last writing into files, until it's put away. */
   const [written, setWritten] = useState<Outcome | null>(null)
+  /** The gap being looked up online, and the one waiting for a yes to that. */
+  const [looking, setLooking] = useState<string | null>(null)
+  const [asking, setAsking] = useState<string | null>(null)
+  const tried = useRef(new Set<string>())
+  const lookUp = useCallback(
+    (key: string) => {
+      // Once a visit, even if it fails.
+      if (tried.current.has(key)) return
+      tried.current.add(key)
+      setLooking(key)
+      run(() =>
+        api
+          .lookUp(key)
+          .then(onChange)
+          .finally(() => setLooking(null)),
+      )
+    },
+    [run, onChange],
+  )
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-3 pt-1 pb-8 wide:px-5">
@@ -86,11 +107,14 @@ export function TidyPage({
 
       {gap ? (
         <Question
-          // A fresh one for each gap, so nothing typed carries over.
-          key={gap.key}
+          // A fresh one for each gap, so nothing typed carries over, and once it was looked up.
+          key={`${gap.key} ${gap.suggestion ?? ''}`}
           gap={gap}
           places={places}
           sky={sky}
+          lookups={tidy.lookups}
+          isLooking={looking === gap.key}
+          onLookUp={() => (tidy.lookups ? lookUp(gap.key) : setAsking(gap.key))}
           onOpen={onOpen}
           onAccept={(value) => run(() => api.acceptGap(gap.key, value))}
           onSkip={() => run(() => api.skipGap(gap.key).then(onChange))}
@@ -121,6 +145,34 @@ export function TidyPage({
         </section>
       )}
 
+      {tidy.lookups && (
+        <p className="mt-3 max-w-2xl text-[13px] text-muted-foreground">
+          When your files don’t say, Tycho looks albums up at MusicBrainz.{' '}
+          <button
+            type="button"
+            onClick={() => run(() => api.allowLookups(false).then(onChange))}
+            className="rounded underline underline-offset-3 outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            Stop that
+          </button>
+        </p>
+      )}
+
+      {asking && (
+        <Consent
+          onAllow={() => {
+            const key = asking
+            setAsking(null)
+            run(async () => {
+              await api.allowLookups(true)
+              onChange()
+              lookUp(key)
+            })
+          }}
+          onCancel={() => setAsking(null)}
+        />
+      )}
+
       {written && <Result {...written} onClose={() => setWritten(null)} />}
       {tidy.decisions.length > 0 && (
         <Fixed tidy={tidy} sky={sky} onChange={onChange} onWritten={setWritten} />
@@ -134,6 +186,9 @@ function Question({
   gap,
   places,
   sky,
+  lookups,
+  isLooking,
+  onLookUp,
   onOpen,
   onAccept,
   onSkip,
@@ -141,11 +196,22 @@ function Question({
   gap: Gap
   places: Places
   sky: Sky
+  /** Whether things may be looked up online, so it happens by itself. */
+  lookups: boolean
+  isLooking: boolean
+  onLookUp: () => void
   onOpen: (album: number) => void
   onAccept: (value: string | null) => void
   onSkip: () => void
 }) {
   const album = gap.album === null ? undefined : places.get(gap.album)?.album
+  // Once allowed, a gap that could be looked up is, as soon as it comes up.
+  const asked = useRef(false)
+  useEffect(() => {
+    if (asked.current || !gap.canLookUp || !lookups) return
+    asked.current = true
+    onLookUp()
+  }, [gap.canLookUp, lookups, onLookUp])
   // Without a suggestion, there's nothing to take, so it starts as a question to answer.
   const [typing, setTyping] = useState(gap.open && gap.suggestion === null)
   const [value, setValue] = useState(gap.suggestion ?? '')
@@ -199,6 +265,18 @@ function Question({
           <li key={line}>{line}</li>
         ))}
       </ul>
+      {gap.canLookUp &&
+        (isLooking ? (
+          <p className="mt-2 flex items-center gap-2 text-data">
+            <LoaderCircle className="size-4 animate-spin" />
+            Looking it up at MusicBrainz…
+          </p>
+        ) : (
+          <Button variant="outline" size="sm" className="mt-2.5" onClick={onLookUp}>
+            <Globe />
+            Look it up online
+          </Button>
+        ))}
 
       <div className="mt-4">
         {typing ? (
@@ -229,6 +307,22 @@ function Question({
           <div>
             <span className="block text-[13px] text-muted-foreground">Suggested</span>
             <span className="font-heading text-2xl">{gap.suggestion}</span>
+            {gap.alternatives.length > 0 && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                <span className="text-[13px] text-muted-foreground">Or</span>
+                {gap.alternatives.map((other) => (
+                  <Button
+                    key={other}
+                    variant="outline"
+                    size="sm"
+                    title={`Use ${other} instead`}
+                    onClick={() => onAccept(other)}
+                  >
+                    {other}
+                  </Button>
+                ))}
+              </div>
+            )}
           </div>
         ) : (
           <Changes changes={gap.changes} />
@@ -560,3 +654,45 @@ function Result({
 }
 
 const folderOf = (path: string) => path.split(/[\\/]/).slice(0, -1).join('\\')
+
+/** Asks, once, whether things may be looked up online, and says exactly what that sends. */
+function Consent({ onAllow, onCancel }: { onAllow: () => void; onCancel: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    dialog.current?.showModal()
+  }, [])
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby="consent"
+      onCancel={onCancel}
+      onKeyDown={(e) => e.key === 'Escape' && e.stopPropagation()}
+      className="m-auto w-[min(92vw,32rem)] rounded-xl border bg-popover p-6 text-foreground shadow-[0_24px_64px_rgb(0_0_0/0.6)] backdrop:bg-background/70 backdrop:backdrop-blur-[2px]"
+    >
+      <h2 id="consent" className="text-xl">
+        Look things up online?
+      </h2>
+      <div className="mt-3 space-y-2.5 text-muted-foreground">
+        <p>
+          When your files don’t say when an album came out, Tycho can ask{' '}
+          <span className="text-foreground">MusicBrainz</span>, a free and open encyclopedia of
+          music.
+        </p>
+        <p>
+          It sends only the album’s title and the artist’s name. Nothing about you, and nothing
+          about what you listen to.
+        </p>
+        <p>You can stop it again at any time, at the bottom of Tidy up.</p>
+      </div>
+      <div className="mt-5 flex justify-end gap-2">
+        <Button variant="ghost" onClick={onCancel}>
+          Not now
+        </Button>
+        <Button onClick={onAllow}>
+          <Globe />
+          Look things up
+        </Button>
+      </div>
+    </dialog>
+  )
+}

@@ -5,6 +5,7 @@ mod db;
 mod deck;
 mod fingerprint;
 mod library;
+pub mod lookup;
 mod names;
 pub mod panel;
 pub mod player;

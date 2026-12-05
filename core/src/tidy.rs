@@ -143,8 +143,12 @@ pub struct Gap {
     /// One value for everything it's about, which someone can change, or none if each song gets
     /// a value of its own.
     pub suggestion: Option<String>,
+    /// Other values the evidence points to, to take with one click instead.
+    pub alternatives: Vec<String>,
     /// Whether someone can give a value of their own.
     pub open: bool,
+    /// Whether looking it up online might fill it, which it hasn't been yet.
+    pub can_look_up: bool,
     /// What taking the suggestion would change.
     pub changes: Vec<Change>,
     /// Where the suggestion came from: the album, a folder, a title, a file, or the artist.
@@ -173,6 +177,30 @@ impl Gap {
             (Kind::NoNumbers, Some(album)) => format!("{album}: track numbers"),
             _ => format!("Spelled {value}"),
         }
+    }
+}
+
+/// What looking an album up online found, which goes into its gap: a year to suggest, or why
+/// there isn't one.
+pub fn looked_up(gap: &mut Gap, known: Option<&crate::lookup::Known>) {
+    if !gap.can_look_up {
+        return;
+    }
+    gap.can_look_up = false;
+    match known {
+        Some(known) => match known.year {
+            Some(year) => {
+                gap.evidence.push(format!(
+                    "MusicBrainz has \u{201c}{}\u{201d} by {}, first out in {year}.",
+                    known.title, known.artist
+                ));
+                gap.suggestion = Some(year.to_string());
+                gap.changes = gap.changes_with(&year.to_string());
+                gap.source = "musicbrainz";
+            }
+            None => gap.evidence.push("MusicBrainz has it, but not when it came out.".to_owned()),
+        },
+        None => gap.evidence.push("MusicBrainz doesn't know it either.".to_owned()),
     }
 }
 
@@ -313,6 +341,7 @@ fn years(album: &Album, songs: &[&Song]) -> Option<Gap> {
         let after = suggestion.clone();
         let changes: Vec<Change> =
             songs.iter().map(|song| change(song, Field::Year, after.clone())).collect();
+        let can_look_up = suggestion.is_none();
         return Some(Gap {
             key: key(Kind::NoYear, &album.id.to_string(), &changes),
             kind: Kind::NoYear,
@@ -320,7 +349,9 @@ fn years(album: &Album, songs: &[&Song]) -> Option<Gap> {
             question: "When did this album come out?".to_owned(),
             evidence,
             suggestion,
+            alternatives: Vec::new(),
             open: true,
+            can_look_up,
             changes,
             source,
         });
@@ -365,6 +396,20 @@ fn agreement(album: i64, songs: &[&Song], field: Field) -> Option<Gap> {
     if known * 2 < songs.len() {
         evidence.push("Most songs say nothing, so this is a guess.".to_owned());
     }
+    let mut alternatives: Vec<String> =
+        counts.iter().map(|(value, _)| value.clone()).filter(|value| *value != best).collect();
+    // How someone named the folder can say more than the tags.
+    if field == Field::Year
+        && let Some((year, folder)) = folders(songs).into_iter().find_map(|folder| {
+            let name = folder.file_name()?.to_string_lossy().into_owned();
+            Some((year_in(&name)?.to_string(), name))
+        })
+    {
+        evidence.push(format!("Its folder, \u{201c}{folder}\u{201d}, says {year}."));
+        if year != best && !alternatives.contains(&year) {
+            alternatives.insert(0, year);
+        }
+    }
     let (kind, question) = match field {
         Field::Year => (Kind::Years, "Which year is this album from?"),
         _ => (Kind::Genres, "Which genre is this album?"),
@@ -376,7 +421,9 @@ fn agreement(album: i64, songs: &[&Song], field: Field) -> Option<Gap> {
         question: question.to_owned(),
         evidence,
         suggestion: Some(best),
+        alternatives,
         open: true,
+        can_look_up: false,
         changes,
         source: "album",
     })
@@ -439,7 +486,9 @@ fn titles(album: i64, songs: &[&Song]) -> Option<Gap> {
                 plural(untitled.len(), "song has", "songs have")
             )],
             suggestion: None,
+            alternatives: Vec::new(),
             open: false,
+            can_look_up: false,
             changes: untitled,
             source: "file",
         });
@@ -479,7 +528,9 @@ fn titles(album: i64, songs: &[&Song]) -> Option<Gap> {
             songs.len()
         )],
         suggestion: None,
+        alternatives: Vec::new(),
         open: false,
+        can_look_up: false,
         changes,
         source: "title",
     })
@@ -509,7 +560,9 @@ fn numbers(album: i64, songs: &[&Song]) -> Option<Gap> {
             if changes.len() == 1 { "its" } else { "their" }
         )],
         suggestion: None,
+        alternatives: Vec::new(),
         open: false,
+        can_look_up: false,
         changes,
         source: "file",
     })
@@ -572,8 +625,10 @@ fn spellings(library: &Library) -> Vec<Gap> {
             album: None,
             question: "How should this artist be spelled?".to_owned(),
             evidence,
+            alternatives: counts.iter().skip(1).map(|(name, _)| (*name).to_owned()).collect(),
             suggestion: Some(best),
             open: true,
+            can_look_up: false,
             changes,
             source: "artist",
         });
@@ -632,6 +687,19 @@ mod tests {
             "x/d.mp3 | A | Album |      | d",
         ];
         assert_eq!(found(&songs), [(Kind::Years, Some("1993".into()), 2)]);
+    }
+
+    #[test]
+    fn the_folder_has_a_say_in_the_year() {
+        let songs = [
+            "(2003) Album/a.mp3 | A | Album | 2006 | a",
+            "(2003) Album/b.mp3 | A | Album | 2006 | b",
+            "(2003) Album/c.mp3 | A | Album | 2003 | c",
+        ];
+        let gap = gaps(&library(&songs), &HashSet::new()).remove(0);
+        assert_eq!(gap.suggestion.as_deref(), Some("2006"));
+        assert_eq!(gap.alternatives, ["2003"]);
+        assert!(gap.evidence.iter().any(|line| line.contains("folder")), "{:?}", gap.evidence);
     }
 
     #[test]

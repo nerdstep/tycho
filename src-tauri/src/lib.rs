@@ -27,6 +27,8 @@ pub struct Tycho {
     signal: signal::Current,
     panel: panel::DesktopPanel,
     covers: Covers,
+    /// Whether someone said yes to looking things up online, and what was found.
+    lookups: tidy::Lookups,
 }
 
 impl Tycho {
@@ -39,6 +41,7 @@ impl Tycho {
             volume: self.deck.state().volume,
             panel: self.panel.is_on(),
             corner: self.panel.corner(),
+            lookups: self.lookups.allowed(),
         };
         if let Err(e) = store::save(&self.folder.join(SETTINGS), &settings) {
             eprintln!("saving the settings failed: {e:#}");
@@ -61,11 +64,13 @@ struct Settings {
     /// Whether it's on the desktop, and in which corner without ROCI.
     panel: bool,
     corner: Corner,
+    /// Whether things may be looked up online, which needs a yes first.
+    lookups: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { volume: 0.6, panel: false, corner: Corner::default() }
+        Self { volume: 0.6, panel: false, corner: Corner::default(), lookups: false }
     }
 }
 
@@ -119,6 +124,8 @@ pub fn run() {
             tidy::undo_fixes,
             tidy::plan_writing,
             tidy::apply_fixes,
+            tidy::allow_lookups,
+            tidy::look_up,
         ])
         .setup(move |app| {
             let folder = match test_folder {
@@ -139,6 +146,7 @@ pub fn run() {
                 scans: Default::default(),
                 signal: Default::default(),
                 panel: panel::DesktopPanel::new(settings.corner),
+                lookups: tidy::Lookups::new(settings.lookups),
                 deck,
             });
             if settings.panel
