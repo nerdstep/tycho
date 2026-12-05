@@ -108,7 +108,12 @@ export function App() {
                   <IconButton icon={X} label="Clear" size="icon-sm" onClick={() => find('')} />
                 )}
               </label>
-              <Views value={view} onChange={setView} disabled={tidying} />
+              <Views
+                value={view}
+                onChange={setView}
+                // Something else is shown in place of the library, with its own way back.
+                disabled={tidying || album !== undefined || matches !== null}
+              />
               <Button className="h-10 px-3.5" onClick={() => run(api.shuffle)}>
                 <Shuffle className="size-4.5" />
                 Shuffle
@@ -301,7 +306,7 @@ function Views({
 }: {
   value: View
   onChange: (view: View) => void
-  /** While something else is shown in place of the library, such as Tidy up. */
+  /** While something else is shown in place of the library: Tidy up, an album or a search. */
   disabled: boolean
 }) {
   return (
