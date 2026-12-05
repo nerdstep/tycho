@@ -7,7 +7,10 @@ use lofty::{
     config::{ParseOptions, WriteOptions},
     file::{AudioFile, TaggedFileExt},
     probe::Probe,
-    tag::{Accessor, ItemKey, Tag, TagType, items::Timestamp},
+    tag::{
+        Accessor, ItemKey, Tag, TagItem, TagType,
+        items::{Timestamp, UNKNOWN_LANGUAGE},
+    },
 };
 
 use crate::{fingerprint::fingerprint, tidy::Field};
@@ -89,6 +92,7 @@ fn write_tags(path: &Path, changes: &[(Field, Option<&str>)]) -> Result<()> {
     let kinds: Vec<TagType> = file.tags().iter().map(Tag::tag_type).collect();
     for kind in kinds {
         let Some(tag) = file.tag_mut(kind) else { continue };
+        mend_languages(tag);
         let is_primary = kind == primary;
         for (field, value) in changes {
             // An older kind of tag only gets what it has already, so it doesn't contradict.
@@ -99,6 +103,20 @@ fn write_tags(path: &Path, changes: &[(Field, Option<&str>)]) -> Result<()> {
     }
     file.save_to_path(path, WriteOptions::default()).context("writing its tags failed")?;
     Ok(())
+}
+
+/// Some taggers write a comment or lyrics in a language that isn't one, such as three empty
+/// bytes. That can be read, but not written back, so the file couldn't take any fix. It's said
+/// to be in an unknown language instead, as ID3 has a code for, and its text stays as it was.
+fn mend_languages(tag: &mut Tag) {
+    for key in [ItemKey::Comment, ItemKey::Lyrics] {
+        let broken: Vec<TagItem> =
+            tag.take_filter(key, |item| !item.lang().iter().all(u8::is_ascii_alphabetic)).collect();
+        for mut item in broken {
+            item.set_lang(UNKNOWN_LANGUAGE);
+            tag.push(item);
+        }
+    }
 }
 
 fn has(tag: &Tag, field: Field) -> bool {
@@ -221,5 +239,20 @@ mod tests {
         assert_eq!(year("0"), None);
         assert_eq!(year("0000"), None);
         assert_eq!(year("März"), None);
+    }
+
+    #[test]
+    fn a_comment_in_no_language_is_mended_and_kept() {
+        let mut tag = Tag::new(TagType::Id3v2);
+        let mut comment = TagItem::new(
+            ItemKey::Comment,
+            lofty::tag::ItemValue::Text("Ripped by a friend".to_owned()),
+        );
+        comment.set_lang([0, 0, 0]);
+        tag.push(comment);
+        mend_languages(&mut tag);
+        let comment = tag.get_items(ItemKey::Comment).next().unwrap();
+        assert_eq!(comment.lang(), &UNKNOWN_LANGUAGE);
+        assert_eq!(comment.value().text(), Some("Ripped by a friend"));
     }
 }
