@@ -136,7 +136,11 @@ export function App() {
             />
           )}
           {isEmpty ? (
-            <Welcome scan={scan} onAdded={() => void reload()} />
+            <Welcome
+              scan={scan}
+              onAdded={() => void reload()}
+              onScan={() => setSonar((n) => n + 1)}
+            />
           ) : (
             <>
               {scan.running && scan.running[0] < scan.running[1] && (

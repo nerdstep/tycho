@@ -78,13 +78,25 @@ export function Folders({
 }
 
 /** Instead of the library, while there's none. */
-export function Welcome({ scan, onAdded }: { scan: Scan; onAdded: () => void }) {
+export function Welcome({
+  scan,
+  onAdded,
+  onScan,
+}: {
+  scan: Scan
+  onAdded: () => void
+  /** When someone asks for music to be looked for. */
+  onScan: () => void
+}) {
   const run = useRun()
   const [suggested, setSuggested] = useState<string | null>(null)
   useEffect(() => {
     void api.suggestFolder().then(setSuggested)
   }, [])
-  const add = (folder: string) => run(() => api.addFolder(folder).then(onAdded))
+  const add = (folder: string) => {
+    onScan()
+    run(() => api.addFolder(folder).then(onAdded))
+  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-5 p-8 text-center">

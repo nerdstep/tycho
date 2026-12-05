@@ -133,12 +133,24 @@ export class SkyCanvas {
     this.kick()
   }
 
-  /** Someone asked for music to be looked for: a sonar goes out, at least once. */
-  ping() {
+  /**
+   * Someone asked for music to be looked for: a sonar goes out, at least once. When `fresh`, the
+   * star field has only just appeared with the music that was found.
+   */
+  ping(fresh = false) {
     if (calm() || !this.chart) return
-    const known = new Set(this.chart.stars.map((star) => star.track))
-    this.sonar = { start: performance.now(), known, changed: null, pulse: 0 }
-    this.scanned = performance.now()
+    const now = performance.now()
+    if (fresh) {
+      // The whole sky is new: it comes in with the first ring, instead of the opening sweep.
+      this.sonar = { start: now, known: new Set(), changed: now, pulse: 0 }
+      this.waiting = this.chart.stars.map(() => true)
+      this.opened = now - SWEEP_MS
+    } else {
+      const known = new Set(this.chart.stars.map((star) => star.track))
+      this.sonar = { start: now, known, changed: null, pulse: 0 }
+    }
+    this.scanned = now
+    this.dirty = true
     this.kick()
   }
 
@@ -158,7 +170,15 @@ export class SkyCanvas {
     const pulse = Math.floor((now - sonar.start) / PULSE_MS)
     const started = sonar.start + pulse * PULSE_MS
     if (pulse > sonar.pulse) {
-      const found = sonar.changed !== null && sonar.changed > started - PULSE_MS
+      // What the last ring brought in is known now, and stays when the library changes again.
+      const before = started - PULSE_MS
+      if (sonar.changed !== null && before >= sonar.changed && this.chart) {
+        sonar.known = new Set(this.chart.stars.map((star) => star.track))
+        sonar.changed = null
+        this.waiting = null
+        this.dirty = true
+      }
+      const found = sonar.changed !== null && sonar.changed > before
       const busy = this.scanning || now - this.scanned < SETTLE_MS
       if (!busy && !found) {
         this.sonar = null

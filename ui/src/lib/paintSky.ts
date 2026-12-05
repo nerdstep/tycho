@@ -656,6 +656,21 @@ export function paintOver(
   const middle = toScreen(f, 0, 0)
   const behind = mix(c.input, c.background, 0.2)
 
+  // The sonar, going out from the oldest music to the newest. It fades as it reaches the rim.
+  if (marks.ring != null) {
+    const fading = Math.max(0, Math.min(1, (1.12 - marks.ring) / 0.25))
+    ctx.lineWidth = 1.5
+    ctx.strokeStyle = fade(c.data, 0.75 * fading)
+    ctx.beginPath()
+    circle(ctx, f, marks.ring)
+    ctx.stroke()
+    ctx.lineWidth = 6
+    ctx.strokeStyle = fade(c.data, 0.08 * fading)
+    ctx.beginPath()
+    circle(ctx, f, Math.max(0, marks.ring - 0.012))
+    ctx.stroke()
+  }
+
   if (marks.reveal < 1) {
     const angle = marks.reveal * 2 * Math.PI - Math.PI / 2
     const trail = ctx.createConicGradient(angle - 0.9, middle.x, middle.y)
@@ -871,21 +886,6 @@ export function paintOver(
     const at = place(marks.hover)
     const r = coreOf(f, chart.stars[marks.hover], bright(marks.hover)) * at.near
     ring(at.x, at.y, r + 5, fade(c.foreground, 0.8))
-  }
-
-  // The sonar, going out from the oldest music to the newest. It fades as it reaches the rim.
-  if (marks.ring != null) {
-    const fading = Math.max(0, Math.min(1, (1.12 - marks.ring) / 0.25))
-    ctx.lineWidth = 1.5
-    ctx.strokeStyle = fade(c.data, 0.75 * fading)
-    ctx.beginPath()
-    circle(ctx, f, marks.ring)
-    ctx.stroke()
-    ctx.lineWidth = 6
-    ctx.strokeStyle = fade(c.data, 0.08 * fading)
-    ctx.beginPath()
-    circle(ctx, f, Math.max(0, marks.ring - 0.012))
-    ctx.stroke()
   }
 
   // The moment a star is charted: a flash, and a ring going out.

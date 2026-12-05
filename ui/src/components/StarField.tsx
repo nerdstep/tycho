@@ -90,8 +90,15 @@ export const StarField = memo(function StarField({
     canvas.show(chart, shown, marks, hidden)
   }, [canvas, chart, shown, hidden, playing, signalled, hover?.star, chosen, pickedStar, artist])
 
+  // A sonar for each time someone asks for music to be looked for, but only once. One asked for
+  // while there was no star field, as the library was empty, brings in the whole sky.
+  const opening = useRef(true)
   useEffect(() => {
-    if (sonar > 0) canvas.ping()
+    const fresh = opening.current
+    opening.current = false
+    if (sonar <= answered) return
+    answered = sonar
+    canvas.ping(fresh)
   }, [canvas, sonar])
   useEffect(() => canvas.scan(isScanning), [canvas, isScanning])
 
@@ -372,6 +379,9 @@ export const StarField = memo(function StarField({
     </div>
   )
 })
+
+/** The last request for a sonar that was answered, kept when the star field goes and comes. */
+let answered = 0
 
 /** How many albums an artist has in the chart. Compilations aren't by one. */
 function albumsBy(chart: ReturnType<typeof layout>, key: string) {
