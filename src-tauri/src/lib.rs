@@ -133,6 +133,7 @@ pub fn run() {
             tidy::set_discogs,
             tidy::search_for,
             tidy::open_discogs_tokens,
+            tidy::show_found,
         ])
         .setup(move |app| {
             let folder = match test_folder {

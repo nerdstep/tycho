@@ -152,6 +152,8 @@ pub struct Gap {
     pub open: bool,
     /// Whether looking it up online might fill it, which it hasn't been yet.
     pub can_look_up: bool,
+    /// What each site said when it was looked up, in the order they were asked.
+    pub found: Vec<Answer>,
     /// What taking the suggestion would change.
     pub changes: Vec<Change>,
     /// Where the suggestion came from: the album, a folder, a title, a file, or the artist.
@@ -209,22 +211,9 @@ fn looked_up(gap: &mut Gap, answers: &[Answer], sites: &[Site]) {
     if !gap.can_look_up {
         return;
     }
-    for (asked, answer) in answers.iter().enumerate() {
-        let site = answer.site.name();
-        let either = if asked > 0 { " either" } else { "" };
-        let Some(known) = &answer.known else {
-            gap.evidence.push(format!("{site} doesn\u{2019}t know it{either}."));
-            continue;
-        };
-        let Some(year) = known.year else {
-            gap.evidence.push(format!("{site} has it, but not when it came out."));
-            continue;
-        };
-        gap.evidence.push(format!(
-            "{site} has \u{201c}{}\u{201d} by {}, first out in {year}.",
-            known.title, known.artist
-        ));
-        gap.evidence.extend(on_it(known));
+    gap.found = answers.to_vec();
+    for answer in answers {
+        let Some(year) = answer.known.as_ref().and_then(|known| known.year) else { continue };
         if gap.suggestion.is_none() {
             gap.suggestion = Some(year.to_string());
             gap.changes = gap.changes_with(&year.to_string());
@@ -236,15 +225,6 @@ fn looked_up(gap: &mut Gap, answers: &[Answer], sites: &[Site]) {
     }
     let unasked = |site: &Site| !answers.iter().any(|answer| answer.site == *site);
     gap.can_look_up = gap.suggestion.is_none() && sites.iter().any(unasked);
-}
-
-/// How many of someone's songs are on an album found online.
-fn on_it(known: &Known) -> Option<String> {
-    let matched = known.matched.filter(|matched| matched.of > 1 && matched.songs > 0)?;
-    Some(match matched.songs == matched.of {
-        true => format!("All {} of your songs are on it.", matched.of),
-        false => format!("{} of your {} songs are on it.", matched.songs, matched.of),
-    })
 }
 
 /// An album found online by its songs, which is credited to someone else there.
@@ -275,12 +255,12 @@ fn credited(album: &Album, songs: &[&Song], known: &Known) -> Option<Gap> {
     if changes.is_empty() {
         return None;
     }
-    let site = known.site.name();
-    let mut evidence = vec![format!(
-        "{site} credits \u{201c}{}\u{201d} to {}, not {}.",
-        known.title, known.artist, album.artist
+    let evidence = vec![format!(
+        "Its songs are on a record {} credits to {}, not {}.",
+        known.site.name(),
+        known.artist,
+        album.artist
     )];
-    evidence.extend(on_it(known));
     Some(Gap {
         key: key(Kind::Artist, &album_key(album), &changes),
         kind: Kind::Artist,
@@ -291,6 +271,7 @@ fn credited(album: &Album, songs: &[&Song], known: &Known) -> Option<Gap> {
         alternatives: Vec::new(),
         open: true,
         can_look_up: false,
+        found: vec![Answer { site: known.site, known: Some(known.clone()) }],
         changes,
         source: match known.site {
             Site::MusicBrainz => "musicbrainz",
@@ -465,16 +446,14 @@ fn years(album: &Album, songs: &[&Song]) -> Option<Gap> {
         let (suggestion, evidence) = match &found {
             Some((year, because)) => (
                 Some(year.to_string()),
-                vec![
-                    "No song on it has a year, so it's in the middle of the star field.".to_owned(),
-                    because.clone(),
-                ],
+                vec!["No song on it has a year.".to_owned(), because.clone()],
             ),
             None => (
                 None,
                 vec![
-                    "No song on it has a year, so it's in the middle of the star field.".to_owned(),
-                    "Nothing in its folders or files says when it came out.".to_owned(),
+                    "No song on it has a year, and nothing in its folders or files says when it \
+                     came out."
+                        .to_owned(),
                 ],
             ),
         };
@@ -492,6 +471,7 @@ fn years(album: &Album, songs: &[&Song]) -> Option<Gap> {
             alternatives: Vec::new(),
             open: true,
             can_look_up,
+            found: Vec::new(),
             changes,
             source,
         });
@@ -564,6 +544,7 @@ fn agreement(album: i64, songs: &[&Song], field: Field) -> Option<Gap> {
         alternatives,
         open: true,
         can_look_up: false,
+        found: Vec::new(),
         changes,
         source: "album",
     })
@@ -629,6 +610,7 @@ fn titles(album: i64, songs: &[&Song]) -> Option<Gap> {
             alternatives: Vec::new(),
             open: false,
             can_look_up: false,
+            found: Vec::new(),
             changes: untitled,
             source: "file",
         });
@@ -671,6 +653,7 @@ fn titles(album: i64, songs: &[&Song]) -> Option<Gap> {
         alternatives: Vec::new(),
         open: false,
         can_look_up: false,
+        found: Vec::new(),
         changes,
         source: "title",
     })
@@ -703,6 +686,7 @@ fn numbers(album: i64, songs: &[&Song]) -> Option<Gap> {
         alternatives: Vec::new(),
         open: false,
         can_look_up: false,
+        found: Vec::new(),
         changes,
         source: "file",
     })
@@ -769,6 +753,7 @@ fn spellings(library: &Library) -> Vec<Gap> {
             suggestion: Some(best),
             open: true,
             can_look_up: false,
+            found: Vec::new(),
             changes,
             source: "artist",
         });
@@ -964,8 +949,8 @@ mod tests {
         let year = &gaps[0];
         assert_eq!((year.kind, year.suggestion.as_deref()), (Kind::NoYear, Some("2000")));
         assert_eq!((year.source, year.can_look_up), ("discogs", false));
-        assert!(year.evidence.iter().any(|line| line == "MusicBrainz doesn’t know it."));
-        assert!(year.evidence.iter().any(|line| line == "All 3 of your songs are on it."));
+        let sites: Vec<Site> = year.found.iter().map(|answer| answer.site).collect();
+        assert_eq!(sites, [Site::MusicBrainz, Site::Discogs]);
     }
 
     #[test]

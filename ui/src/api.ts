@@ -121,6 +121,26 @@ export interface Change {
 }
 
 /** Something the tags leave out or disagree on, and what Tycho suggests. See core/src/tidy.rs. */
+/** Where an album can be looked up. */
+export type Site = 'musicBrainz' | 'discogs'
+
+/** An album as a site knows it. */
+export interface Known {
+  site: Site
+  title: string
+  artist: string
+  year: number | null
+  id: string
+  /** How many of the album's songs are on it, when it was found by its songs. */
+  matched: { songs: number; of: number } | null
+}
+
+/** What one site said about an album. */
+export interface Answer {
+  site: Site
+  known: Known | null
+}
+
 export interface Gap {
   /** Also says what the tags were, so a skip lasts until they change. */
   key: string
@@ -144,7 +164,11 @@ export interface Gap {
   open: boolean
   /** Whether looking it up online might fill it, which it hasn't been yet. */
   canLookUp: boolean
+  /** What each site said when it was looked up, in the order they were asked. */
+  found: Answer[]
   changes: Change[]
+  /** Where the suggestion came from, such as "folder" or "discogs". */
+  source: string
 }
 
 /** One decision, which fixed one or more tags. */
@@ -210,6 +234,8 @@ export const api = {
   allowLookups: (allowed: boolean) => invoke<void>('allow_lookups', { allowed }),
   /** At MusicBrainz, and at Discogs with a token, once that's allowed. */
   lookUp: (key: string) => invoke<Tidy>('look_up', { key }),
+  /** Opens the page of what a site found for a gap. */
+  showFound: (key: string, site: Site) => invoke<void>('show_found', { key, site }),
   /** Discogs's token, which is checked there first, or none to forget it. */
   setDiscogs: (token: string | null) => invoke<void>('set_discogs', { token }),
   /** Opens a search for a gap's album in the browser. Tycho sends nothing itself. */

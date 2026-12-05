@@ -11,7 +11,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::names;
 
@@ -19,13 +19,32 @@ const SEARCH: &str = "https://musicbrainz.org/ws/2/release-group";
 const AGENT: &str = concat!("Tycho/", env!("CARGO_PKG_VERSION"), " (a music player)");
 
 /// Where an album can be looked up.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Site {
     MusicBrainz,
     Discogs,
 }
 
 impl Site {
+    /// Where an album it knows is, on its own site.
+    pub fn page(self, id: &str) -> Option<String> {
+        let plain =
+            |id: &str| !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+        match self {
+            Self::MusicBrainz => {
+                plain(id).then(|| format!("https://musicbrainz.org/release-group/{id}"))
+            }
+            // "masters/123" in its API is "master/123" on its site.
+            Self::Discogs => {
+                let (kind, number) = id.split_once('/')?;
+                let kind =
+                    kind.strip_suffix('s').filter(|kind| ["master", "release"].contains(kind))?;
+                plain(number).then(|| format!("https://www.discogs.com/{kind}/{number}"))
+            }
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::MusicBrainz => "MusicBrainz",
@@ -43,7 +62,8 @@ impl Site {
 }
 
 /// An album as a site knows it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Known {
     pub site: Site,
     pub title: String,
@@ -57,14 +77,14 @@ pub struct Known {
 }
 
 /// How many of someone's songs are on an album found online.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Matched {
     pub songs: usize,
     pub of: usize,
 }
 
 /// What one site said about one album.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Answer {
     pub site: Site,
     pub known: Option<Known>,
@@ -258,6 +278,22 @@ mod tests {
     fn the_first_of_the_same_album_wins() {
         let known = best(ANSWER, Some("Noisia"), "Split The Atom").unwrap().unwrap();
         assert_eq!((known.year, known.id.as_str()), (Some(2010), "a"));
+    }
+
+    #[test]
+    fn a_found_album_has_a_page() {
+        let page = |site: Site, id| site.page(id);
+        assert_eq!(
+            page(Site::Discogs, "masters/96114").unwrap(),
+            "https://www.discogs.com/master/96114"
+        );
+        assert_eq!(page(Site::Discogs, "releases/5").unwrap(), "https://www.discogs.com/release/5");
+        assert_eq!(page(Site::Discogs, "artists/5"), None);
+        assert_eq!(
+            page(Site::MusicBrainz, "a-1").unwrap(),
+            "https://musicbrainz.org/release-group/a-1"
+        );
+        assert_eq!(page(Site::MusicBrainz, "../x"), None);
     }
 
     #[test]

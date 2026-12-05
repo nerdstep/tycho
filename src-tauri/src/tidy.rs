@@ -220,6 +220,20 @@ pub fn search_for(tycho: State<'_, Tycho>, key: String, on: SearchOn) -> Result<
     search().map_err(|e| format!("{e:#}"))
 }
 
+/// Opens the page of an album a site found for a gap, to see whether it's the same.
+#[tauri::command(async)]
+pub fn show_found(tycho: State<'_, Tycho>, key: String, site: Site) -> Result<(), String> {
+    let show = || -> Result<()> {
+        let gap = the(&tycho, &key)?;
+        let known = gap.found.iter().find(|answer| answer.site == site);
+        let known =
+            known.and_then(|answer| answer.known.as_ref()).context("Nothing was found there.")?;
+        let page = site.page(&known.id).context("That page can't be opened.")?;
+        desktop::open_web(&page)
+    };
+    show().map_err(|e| format!("{e:#}"))
+}
+
 /// Opens the page at Discogs where someone makes a token for Tycho.
 #[tauri::command(async)]
 pub fn open_discogs_tokens() -> Result<(), String> {

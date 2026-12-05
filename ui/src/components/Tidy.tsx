@@ -14,9 +14,11 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 
 import {
   api,
+  type Answer,
   type Change,
   type Field,
   type Gap,
+  type Site,
   type Planned,
   type Tidy,
   type Written,
@@ -42,6 +44,9 @@ const KINDS: Record<Gap['kind'], string> = {
   noNumbers: 'No track numbers',
 }
 
+/** What each site is called. */
+const SITES: Record<Site, string> = { musicBrainz: 'MusicBrainz', discogs: 'Discogs' }
+
 /** How many changes are shown before "and so many more". */
 const SHOWN = 6
 
@@ -65,8 +70,16 @@ export function TidyPage({
   const run = useRun()
   const [gap] = tidy.gaps
   const next = tidy.gaps.slice(1, 4)
-  /** What came of the last writing into files, until it's put away. */
+  /** What came of the last writing into files that didn't all work, until it's put away. */
   const [written, setWritten] = useState<Outcome | null>(null)
+  /** That writing into files worked, for a moment. */
+  const [toast, setToast] = useState<string | null>(null)
+  /** The album of the last answer taken, and the latest decision before it, to say what it did. */
+  const [answered, setAnswered] = useState<{ album: number | null; after: number | null } | null>(
+    null,
+  )
+  const [latest] = tidy.decisions
+  const justFixed = answered && latest && latest.at !== answered.after ? latest : null
   /** The gap being looked up online, and the one waiting for a yes to that. */
   const [looking, setLooking] = useState<string | null>(null)
   const [asking, setAsking] = useState<string | null>(null)
@@ -110,6 +123,17 @@ export function TidyPage({
         </p>
       </div>
 
+      {gap && justFixed && (
+        <p className="mb-2 flex max-w-2xl items-center gap-1.5 text-[13px] text-muted-foreground animate-in fade-in">
+          <Check className="size-4 shrink-0 text-data" />
+          <span className="truncate">
+            Just fixed: {justFixed.about}.
+            {gap.album !== null &&
+              gap.album === answered?.album &&
+              ' One more question about this album.'}
+          </span>
+        </p>
+      )}
       {gap ? (
         <Question
           // A fresh one for each gap, so nothing typed carries over, and once it was looked up.
@@ -125,9 +149,22 @@ export function TidyPage({
           onLookUpByItself={() => lookUp(gap.key)}
           onSearch={(on) => run(() => api.searchFor(gap.key, on))}
           onAddDiscogs={() => setAddingDiscogs({ key: gap.key })}
+          onShowFound={(site) => run(() => api.showFound(gap.key, site))}
           onOpen={onOpen}
-          onAccept={(value) => run(() => api.acceptGap(gap.key, value))}
-          onSkip={() => run(() => api.skipGap(gap.key).then(onChange))}
+          onAccept={(value) =>
+            run(async () => {
+              const after = latest?.at ?? null
+              await api.acceptGap(gap.key, value)
+              setAnswered({ album: gap.album, after })
+            })
+          }
+          onSkip={() =>
+            run(async () => {
+              setAnswered(null)
+              await api.skipGap(gap.key)
+              onChange()
+            })
+          }
         />
       ) : (
         <p className="max-w-2xl rounded-xl border bg-card p-6 text-muted-foreground">
@@ -201,8 +238,21 @@ export function TidyPage({
       )}
 
       {written && <Result {...written} onClose={() => setWritten(null)} />}
+      {toast && <Toast key={toast} message={toast} onDone={() => setToast(null)} />}
       {tidy.decisions.length > 0 && (
-        <Fixed tidy={tidy} sky={sky} onChange={onChange} onWritten={setWritten} />
+        <Fixed
+          tidy={tidy}
+          sky={sky}
+          onChange={onChange}
+          onWritten={(outcome) => {
+            const { written: result, undoing } = outcome
+            const worked = result.failed.length === 0
+            setWritten(worked ? null : outcome)
+            setToast(
+              worked ? `${undoing ? 'Put back' : 'Wrote'} ${count(result.files, 'file')}.` : null,
+            )
+          }}
+        />
       )}
     </div>
   )
@@ -221,6 +271,7 @@ function Question({
   onLookUpByItself,
   onSearch,
   onAddDiscogs,
+  onShowFound,
   onOpen,
   onAccept,
   onSkip,
@@ -242,6 +293,7 @@ function Question({
   /** Opens a search for it in the browser. */
   onSearch: (on: 'discogs' | 'web') => void
   onAddDiscogs: () => void
+  onShowFound: (site: Site) => void
   onOpen: (album: number) => void
   onAccept: (value: string | null) => void
   onSkip: () => void
@@ -307,6 +359,7 @@ function Question({
           <li key={line}>{line}</li>
         ))}
       </ul>
+      <Found answers={gap.found} used={gap.source} onShow={onShowFound} />
       {gap.canLookUp &&
         (isLooking ? (
           <p className="mt-2 flex items-center gap-2 text-data">
@@ -852,5 +905,97 @@ function AddDiscogs({ onAdded, onCancel }: { onAdded: () => void; onCancel: () =
         </Button>
       </div>
     </dialog>
+  )
+}
+
+/** What each site said about an album, one row each: the record it has, and how sure that is. */
+function Found({
+  answers,
+  used,
+  onShow,
+}: {
+  answers: Answer[]
+  /** Where the suggestion came from. */
+  used: string
+  onShow: (site: Site) => void
+}) {
+  if (answers.length === 0) return null
+  return (
+    <ul className="mt-3 divide-y rounded-lg border">
+      {answers.map(({ site, known }) => {
+        const matched = known?.matched
+        const partly = matched && matched.songs < matched.of
+        return (
+          <li key={site} className="flex items-center gap-3 py-2 pr-1.5 pl-3">
+            <span
+              className={cn(
+                'w-24 shrink-0 text-[13px]',
+                used === site.toLowerCase() ? 'text-data' : 'text-muted-foreground',
+              )}
+            >
+              {SITES[site]}
+            </span>
+            <div className="min-w-0 flex-1">
+              {known ? (
+                <>
+                  <p className="truncate">
+                    {known.title}
+                    <span className="text-muted-foreground">
+                      {' '}
+                      · {known.artist}
+                      {known.year !== null && ` · ${known.year}`}
+                    </span>
+                  </p>
+                  {known.year === null ? (
+                    <p className="text-[13px] text-muted-foreground">Not when it came out</p>
+                  ) : (
+                    matched &&
+                    matched.of > 1 && (
+                      <p
+                        className={cn(
+                          'text-[13px]',
+                          partly ? 'text-warning' : 'text-muted-foreground',
+                        )}
+                      >
+                        {partly
+                          ? `${matched.songs} of your ${matched.of} songs are on it, so it may be another edition`
+                          : `All ${matched.of} of your songs are on it`}
+                      </p>
+                    )
+                  )}
+                </>
+              ) : (
+                <p className="text-muted-foreground">Doesn’t know it</p>
+              )}
+            </div>
+            {known && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                title={`See it at ${SITES[site]}`}
+                aria-label={`See it at ${SITES[site]}`}
+                onClick={() => onShow(site)}
+              >
+                <ExternalLink />
+              </Button>
+            )}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+/** Says something worked, for a few seconds, without asking for anything. */
+function Toast({ message, onDone }: { message: string; onDone: () => void }) {
+  useEffect(() => {
+    const timer = setTimeout(onDone, 4000)
+    return () => clearTimeout(timer)
+  }, [onDone])
+  return (
+    <output className="fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full border bg-popover py-2 pr-4 pl-3 shadow-[0_12px_32px_rgb(0_0_0/0.5)] animate-in fade-in slide-in-from-bottom-2">
+      <Check className="size-4 text-data" />
+      {message}
+    </output>
   )
 }
