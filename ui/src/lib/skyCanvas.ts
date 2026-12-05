@@ -169,9 +169,10 @@ export class SkyCanvas {
   orbit(dx: number, dy: number, now = true) {
     this.touched = performance.now()
     const g = this.goal
-    // As if grabbing it: the near side follows the mouse, and dragging down leans it back.
+    // As in Google Earth: the near side follows the mouse, dragging up leans it back toward
+    // the horizon, and dragging down brings it back to looking straight down.
     g.turn -= dx * 0.006
-    g.tilt = Math.min(MOST_TILT, Math.max(0, g.tilt + dy * 0.005))
+    g.tilt = Math.min(MOST_TILT, Math.max(0, g.tilt - dy * 0.005))
     if (now) Object.assign(this.view, g)
     this.dirty = true
     this.kick()
