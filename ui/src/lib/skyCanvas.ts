@@ -20,6 +20,8 @@ import type { Sky } from './state'
 
 /** How long the opening sweep takes. */
 const SWEEP_MS = 1300
+/** And when switching back to it, so it doesn't keep anyone waiting. */
+const QUICK_SWEEP_MS = 500
 /** And the flare of a star that was just charted. */
 const FLARE_MS = 1800
 /** A sonar pulse goes out from the core every so often while music is looked for, taking this
@@ -86,6 +88,8 @@ export class SkyCanvas {
   private timer = 0
   /** When it was last moved by someone, and last drawn. */
   private touched = 0
+  /** How long the sweep takes this time. */
+  private sweep = SWEEP_MS
   /**
    * The sonar, while someone's asked for music to be looked for: when it started, the tracks known
    * then, when the library last changed during it, and the last pulse that went out.
@@ -151,6 +155,14 @@ export class SkyCanvas {
     }
     this.scanned = now
     this.dirty = true
+    this.kick()
+  }
+
+  /** Sweeps the sky again, quickly, after someone switched back to it. Not the first time. */
+  sweepAgain() {
+    if (!this.opened || this.sonar) return
+    this.opened = 0
+    this.sweep = QUICK_SWEEP_MS
     this.kick()
   }
 
@@ -366,7 +378,7 @@ export class SkyCanvas {
     }
 
     this.opened ||= now
-    const swept = calm() ? 1 : Math.min(1, (now - this.opened) / SWEEP_MS)
+    const swept = calm() ? 1 : Math.min(1, (now - this.opened) / this.sweep)
     const reveal = 1 - (1 - swept) ** 3
     const dpr = window.devicePixelRatio || 1
     for (const canvas of [back, stars.canvas, front, over]) {

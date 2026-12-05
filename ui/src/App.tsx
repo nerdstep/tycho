@@ -34,7 +34,7 @@ export function App() {
   const [seen, setSeen] = useState<Scan | null>(null)
   /** What a small window shows. */
   const [small, setSmall] = useState<'player' | 'library'>('library')
-  const [view, setView] = useView()
+  const [view, setView, entered] = useView()
   /** Counts the times someone asked for a scan, which the star field answers with a sonar. */
   const [sonar, setSonar] = useState(0)
   const search = useRef<HTMLInputElement>(null)
@@ -162,6 +162,7 @@ export function App() {
                 signal={signal}
                 current={songs.current}
                 sonar={sonar}
+                entered={entered}
                 isScanning={scan.running !== null}
                 hidden={view !== 'stars' || album !== undefined || matches !== null}
                 onOpen={open}
@@ -229,11 +230,17 @@ function useView() {
   const [view, setView] = useState<View>(() =>
     localStorage.getItem('view') === 'stars' ? 'stars' : 'albums',
   )
-  const change = useCallback((next: View) => {
-    localStorage.setItem('view', next)
-    setView(next)
-  }, [])
-  return [view, change] as const
+  /** How often someone switched to the star field, which sweeps it again. */
+  const [entered, setEntered] = useState(0)
+  const change = useCallback(
+    (next: View) => {
+      localStorage.setItem('view', next)
+      if (next === 'stars' && view !== 'stars') setEntered((n) => n + 1)
+      setView(next)
+    },
+    [view],
+  )
+  return [view, change, entered] as const
 }
 
 const VIEWS = [
