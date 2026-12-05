@@ -108,6 +108,48 @@ export interface Signal {
   reason: string
 }
 
+/** A tag that can be fixed. */
+export type Field = 'title' | 'artist' | 'albumArtist' | 'album' | 'genre' | 'year' | 'number'
+
+/** What a fix would change in one file. */
+export interface Change {
+  song: number
+  path: string
+  field: Field
+  before: string | null
+  after: string | null
+}
+
+/** Something the tags leave out or disagree on, and what Tycho suggests. See core/src/tidy.rs. */
+export interface Gap {
+  /** Also says what the tags were, so a skip lasts until they change. */
+  key: string
+  kind: 'noYear' | 'spellings' | 'years' | 'noTitles' | 'numberedTitles' | 'genres' | 'noNumbers'
+  album: number | null
+  question: string
+  evidence: string[]
+  /** One value for everything, or null if each song gets its own. */
+  suggestion: string | null
+  /** Whether someone can give a value of their own. */
+  open: boolean
+  changes: Change[]
+}
+
+/** One decision, which fixed one or more tags. */
+export interface Decision {
+  at: number
+  about: string
+  fixes: number
+  applied: number
+}
+
+export interface Tidy {
+  /** The most noticed first. */
+  gaps: Gap[]
+  /** The latest first. */
+  decisions: Decision[]
+}
+
 export interface Heard {
   track: number
   at: number
@@ -128,6 +170,14 @@ export const api = {
   getSignal: () => invoke<Signal | null>('get_signal'),
   swapSignal: () => invoke<void>('swap_signal'),
   dismissSignal: () => invoke<void>('dismiss_signal'),
+
+  getTidy: () => invoke<Tidy>('get_tidy'),
+  /** Takes the suggestion, or `value` instead for one that's open. */
+  acceptGap: (key: string, value: string | null = null) =>
+    invoke<void>('accept_gap', { key, value }),
+  skipGap: (key: string) => invoke<void>('skip_gap', { key }),
+  /** One decision, or all of them. */
+  undoFixes: (at: number | null = null) => invoke<void>('undo_fixes', { at }),
 
   getPlayer: () => invoke<{ songs: Songs; progress: Progress }>('get_player'),
   play: (songs: number[]) => invoke<void>('play', { songs }),

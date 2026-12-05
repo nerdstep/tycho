@@ -10,6 +10,7 @@ import {
   type Scan,
   type Signal,
   type Songs,
+  type Tidy,
 } from '@/api'
 
 import { missingCovers } from './covers'
@@ -143,4 +144,17 @@ export function useSearch(query: string, library: Library | null) {
     }
   }, [query, isSearch, library])
   return isSearch ? matches : null
+}
+
+/** The gaps in the tags and what was fixed, looked at again whenever the library changes. */
+export function useTidy(library: Library | null, onError: (e: string) => void) {
+  const [tidy, setTidy] = useState<Tidy>({ gaps: [], decisions: [] })
+  const refresh = useCallback(
+    () => api.getTidy().then(setTidy, (e: unknown) => onError(String(e))),
+    [onError],
+  )
+  useEffect(() => {
+    if (library) void refresh()
+  }, [library, refresh])
+  return [tidy, refresh] as const
 }

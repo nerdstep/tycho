@@ -1,0 +1,706 @@
+//! Finding the gaps in tags that people notice, and what fills them, from the library itself.
+//!
+//! A gap is about an album or an artist, and one question at a time is asked about it, with a
+//! suggestion and why. The answer becomes fixes, kept in Tycho until they're applied to the files.
+
+use std::{
+    collections::{HashMap, HashSet},
+    hash::{DefaultHasher, Hash, Hasher},
+    path::{Path, PathBuf},
+};
+
+use serde::Serialize;
+
+use crate::{
+    db::Song,
+    library::{Album, Library},
+    names,
+    tags::Tags,
+};
+
+/// A tag that can be fixed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Field {
+    Title,
+    Artist,
+    AlbumArtist,
+    Album,
+    Genre,
+    Year,
+    Number,
+}
+
+impl Field {
+    /// Its column in the database.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Title => "title",
+            Self::Artist => "artist",
+            Self::AlbumArtist => "album_artist",
+            Self::Album => "album",
+            Self::Genre => "genre",
+            Self::Year => "year",
+            Self::Number => "number",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        let all = [
+            Self::Title,
+            Self::Artist,
+            Self::AlbumArtist,
+            Self::Album,
+            Self::Genre,
+            Self::Year,
+            Self::Number,
+        ];
+        all.into_iter().find(|field| field.name() == name)
+    }
+
+    pub fn get(self, tags: &Tags) -> Option<String> {
+        match self {
+            Self::Title => tags.title.clone(),
+            Self::Artist => tags.artist.clone(),
+            Self::AlbumArtist => tags.album_artist.clone(),
+            Self::Album => tags.album.clone(),
+            Self::Genre => tags.genre.clone(),
+            Self::Year => tags.year.map(|year| year.to_string()),
+            Self::Number => tags.number.map(|number| number.to_string()),
+        }
+    }
+
+    /// Sets it, or takes it away. A number that isn't one is left as it was.
+    pub fn set(self, tags: &mut Tags, value: Option<&str>) {
+        let text = || value.map(str::to_owned);
+        match self {
+            Self::Title => tags.title = text(),
+            Self::Artist => tags.artist = text(),
+            Self::AlbumArtist => tags.album_artist = text(),
+            Self::Album => tags.album = text(),
+            Self::Genre => tags.genre = text(),
+            Self::Year => match value {
+                None => tags.year = None,
+                Some(year) => tags.year = year.trim().parse().ok().or(tags.year),
+            },
+            Self::Number => match value {
+                None => tags.number = None,
+                Some(number) => tags.number = number.trim().parse().ok().or(tags.number),
+            },
+        }
+    }
+}
+
+/// What a fix would change in one file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Change {
+    pub song: i64,
+    pub path: PathBuf,
+    pub field: Field,
+    pub before: Option<String>,
+    pub after: Option<String>,
+}
+
+/// The kinds of gaps, the most noticed first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Kind {
+    /// No song of an album has a year, so it's in the hub of the star field.
+    NoYear,
+    /// An artist is spelled more than one way, which can split their albums.
+    Spellings,
+    /// The songs of an album disagree on the year.
+    Years,
+    /// Songs without a title, which show their file names.
+    NoTitles,
+    /// Titles that start with their track number.
+    NumberedTitles,
+    /// The songs of an album disagree on the genre, and so on its region.
+    Genres,
+    /// Songs without a track number, which their file names have.
+    NoNumbers,
+}
+
+/// Something the tags leave out or disagree on, and what Tycho suggests.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Gap {
+    /// What it's about and what the tags say now, so a skip lasts until they change.
+    pub key: String,
+    pub kind: Kind,
+    /// The album it's about, if it's about one.
+    pub album: Option<i64>,
+    /// For people: "When did this come out?"
+    pub question: String,
+    /// Why the suggestion is what it is.
+    pub evidence: Vec<String>,
+    /// One value for everything it's about, which someone can change, or none if each song gets
+    /// a value of its own.
+    pub suggestion: Option<String>,
+    /// Whether someone can give a value of their own.
+    pub open: bool,
+    /// What taking the suggestion would change.
+    pub changes: Vec<Change>,
+    /// Where the suggestion came from: the album, a folder, a title, a file, or the artist.
+    pub source: &'static str,
+}
+
+impl Gap {
+    /// What would change with a value of someone's own, for one that's open.
+    pub fn changes_with(&self, value: &str) -> Vec<Change> {
+        let value = value.trim();
+        let value = Some(value.to_owned()).filter(|value| !value.is_empty());
+        self.changes
+            .iter()
+            .map(|change| Change { after: value.clone(), ..change.clone() })
+            .collect()
+    }
+
+    /// A short line for the list of what was fixed.
+    pub fn about(&self, library: &Library) -> String {
+        let album = self.album.and_then(|id| library.album(id)).map(|album| album.title.clone());
+        let value = self.suggestion.clone().unwrap_or_default();
+        match (self.kind, album) {
+            (Kind::NoYear | Kind::Years, Some(album)) => format!("{album}: the year"),
+            (Kind::Genres, Some(album)) => format!("{album}: the genre"),
+            (Kind::NoTitles | Kind::NumberedTitles, Some(album)) => format!("{album}: titles"),
+            (Kind::NoNumbers, Some(album)) => format!("{album}: track numbers"),
+            _ => format!("Spelled {value}"),
+        }
+    }
+}
+
+/// Every gap that wasn't skipped, the most noticed first.
+pub fn gaps(library: &Library, skipped: &HashSet<String>) -> Vec<Gap> {
+    let mut found = Vec::new();
+    for album in library.albums() {
+        if album.loose {
+            continue;
+        }
+        let songs: Vec<&Song> = library.songs_of(album).collect();
+        // A folder of singles has no one year or genre, and its songs no order.
+        let collection = songs.len() > MOST_SONGS || names::key(&album.title).contains("singles");
+        if !collection {
+            found.extend(years(album, &songs));
+            if !album.is_compilation() {
+                found.extend(agreement(album.id, &songs, Field::Genre));
+            }
+            found.extend(numbers(album.id, &songs));
+        }
+        found.extend(titles(album.id, &songs));
+    }
+    found.extend(spellings(library));
+    found.retain(|gap| !skipped.contains(&gap.key));
+    // What's noticed most first: by its kind, and then by how much it changes.
+    let weight = |gap: &Gap| {
+        let kind = match gap.kind {
+            Kind::NoYear => 5.0,
+            Kind::Spellings | Kind::Years => 4.0,
+            Kind::NoTitles | Kind::NumberedTitles => 3.0,
+            Kind::Genres => 2.0,
+            Kind::NoNumbers => 1.0,
+        };
+        kind * (1.0 + (gap.changes.len() as f64).ln())
+    };
+    found.sort_by(|a, b| weight(b).total_cmp(&weight(a)).then(a.kind.cmp(&b.kind)));
+    found
+}
+
+/// More songs than an album has, as the daily signal goes by too (core/src/signal.rs).
+const MOST_SONGS: usize = 60;
+/// How many of the songs that say something have to agree, for Tycho to suggest it.
+const AGREEING: f64 = 2.0 / 3.0;
+
+/// A key that changes when what it's about changes.
+fn key(kind: Kind, about: &str, changes: &[Change]) -> String {
+    let mut hash = DefaultHasher::new();
+    for change in changes {
+        (&change.path, change.field, &change.before).hash(&mut hash);
+    }
+    format!("{kind:?}:{about}:{:016x}", hash.finish())
+}
+
+fn change(song: &Song, field: Field, after: Option<String>) -> Change {
+    Change { song: song.id, path: song.path.clone(), field, before: field.get(&song.tags), after }
+}
+
+fn plural(count: usize, one: &str, more: &str) -> String {
+    format!("{count} {}", if count == 1 { one } else { more })
+}
+
+/// A year from the name of a folder, such as "Album (1993)" or "1993 - Album".
+fn year_in(name: &str) -> Option<u16> {
+    let digits: Vec<(usize, char)> = name.char_indices().collect();
+    for (at, window) in digits.windows(4).enumerate() {
+        let text: String = window.iter().map(|(_, c)| c).collect();
+        let Ok(year) = text.parse::<u16>() else { continue };
+        if !(1900..=2099).contains(&year) {
+            continue;
+        }
+        let before = at.checked_sub(1).map(|i| digits[i].1);
+        let after = digits.get(at + 4).map(|(_, c)| *c);
+        let apart = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric());
+        if apart(before) && apart(after) {
+            return Some(year);
+        }
+    }
+    None
+}
+
+/// The folders an album's songs are in, and the ones above those, which a disc set has.
+fn folders<'a>(songs: &[&'a Song]) -> Vec<&'a Path> {
+    let mut seen = Vec::new();
+    for song in songs {
+        let folder = song.path.parent();
+        for folder in [folder, folder.and_then(Path::parent)].into_iter().flatten() {
+            if !seen.contains(&folder) {
+                seen.push(folder);
+            }
+        }
+    }
+    seen
+}
+
+/// No year at all, or songs that disagree on it.
+fn years(album: &Album, songs: &[&Song]) -> Option<Gap> {
+    let known: Vec<u16> = songs.iter().filter_map(|song| song.tags.year).collect();
+    if known.is_empty() {
+        // Its folders first, then its title, then the names of its files.
+        let folders = folders(songs).into_iter().filter_map(|folder| {
+            let name = folder.file_name()?.to_string_lossy().into_owned();
+            let because = format!("Its folder is called \u{201c}{name}\u{201d}.");
+            Some((name, because))
+        });
+        let title = album.title.clone();
+        let titled = [(title.clone(), format!("Its title is \u{201c}{title}\u{201d}."))];
+        let files = songs.iter().filter_map(|song| {
+            let name = song.path.file_stem()?.to_string_lossy().into_owned();
+            let because = format!("A file is called \u{201c}{name}\u{201d}.");
+            Some((name, because))
+        });
+        let found = folders
+            .chain(titled)
+            .chain(files)
+            .find_map(|(name, because)| Some((year_in(&name)?, because)));
+        let source = match &found {
+            Some((_, because)) if because.starts_with("Its folder") => "folder",
+            Some((_, because)) if because.starts_with("Its title") => "title",
+            Some(_) => "file",
+            None => "none",
+        };
+        let (suggestion, evidence) = match &found {
+            Some((year, because)) => (
+                Some(year.to_string()),
+                vec![
+                    "No song on it has a year, so it's in the middle of the star field.".to_owned(),
+                    because.clone(),
+                ],
+            ),
+            None => (
+                None,
+                vec![
+                    "No song on it has a year, so it's in the middle of the star field.".to_owned(),
+                    "Nothing in its folders or files says when it came out.".to_owned(),
+                ],
+            ),
+        };
+        let after = suggestion.clone();
+        let changes: Vec<Change> =
+            songs.iter().map(|song| change(song, Field::Year, after.clone())).collect();
+        return Some(Gap {
+            key: key(Kind::NoYear, &album.id.to_string(), &changes),
+            kind: Kind::NoYear,
+            album: Some(album.id),
+            question: "When did this album come out?".to_owned(),
+            evidence,
+            suggestion,
+            open: true,
+            changes,
+            source,
+        });
+    }
+    agreement(album.id, songs, Field::Year)
+}
+
+/// Songs of an album that disagree on a tag, or leave it out while others have it.
+fn agreement(album: i64, songs: &[&Song], field: Field) -> Option<Gap> {
+    let values: Vec<Option<String>> = songs.iter().map(|song| field.get(&song.tags)).collect();
+    let mut counts: Vec<(String, usize)> = Vec::new();
+    for value in values.iter().flatten() {
+        match counts.iter_mut().find(|(known, _)| names::key(known) == names::key(value)) {
+            Some((_, times)) => *times += 1,
+            None => counts.push((value.clone(), 1)),
+        }
+    }
+    let missing = values.iter().filter(|value| value.is_none()).count();
+    // Spellings of one value, such as "Hip-Hop" and "Hip Hop", don't count as disagreeing.
+    if counts.is_empty() || (counts.len() < 2 && missing == 0) {
+        return None;
+    }
+    // The most common one, and of those the first, if most of those that say something agree.
+    let most = counts.iter().max_by_key(|(_, times)| *times)?.1;
+    let (best, times) = counts.iter().find(|(_, times)| *times == most)?.clone();
+    let known = songs.len() - missing;
+    if (times as f64) < known as f64 * AGREEING {
+        return None;
+    }
+    let changes: Vec<Change> = songs
+        .iter()
+        .filter(|song| field.get(&song.tags).as_deref() != Some(best.as_str()))
+        .map(|song| change(song, field, Some(best.clone())))
+        .collect();
+    let mut evidence: Vec<String> = counts
+        .iter()
+        .map(|(value, times)| format!("{} {value}.", plural(*times, "song says", "songs say")))
+        .collect();
+    if missing > 0 {
+        evidence.push(format!("{} {}.", plural(missing, "song has", "songs have"), "none"));
+    }
+    if known * 2 < songs.len() {
+        evidence.push("Most songs say nothing, so this is a guess.".to_owned());
+    }
+    let (kind, question) = match field {
+        Field::Year => (Kind::Years, "Which year is this album from?"),
+        _ => (Kind::Genres, "Which genre is this album?"),
+    };
+    Some(Gap {
+        key: key(kind, &album.to_string(), &changes),
+        kind,
+        album: Some(album),
+        question: question.to_owned(),
+        evidence,
+        suggestion: Some(best),
+        open: true,
+        changes,
+        source: "album",
+    })
+}
+
+/// A track number, if there is one, and a title.
+type Numbered = (Option<u32>, String);
+
+/// A file name without its track number and extension: "03 - Title.mp3" is "Title".
+fn from_file(path: &Path) -> Option<Numbered> {
+    let stem = path.file_stem()?.to_string_lossy().replace('_', " ");
+    let (number, rest) = numbered(&stem).unwrap_or((None, stem.trim().to_owned()));
+    Some((number, rest)).filter(|(_, rest)| !rest.is_empty())
+}
+
+/// A title from a song's file name, without the artist if it starts with them: on compilations,
+/// files are often called "03 - Artist - Title.mp3".
+fn title_from_file(song: &Song) -> Option<String> {
+    let (_, title) = from_file(&song.path)?;
+    let artist = song.tags.artist.as_deref().map(names::key);
+    if let Some((start, rest)) = title.split_once(" - ")
+        && artist.is_some_and(|artist| !artist.is_empty() && artist == names::key(start))
+    {
+        return Some(rest.trim().to_owned());
+    }
+    Some(title)
+}
+
+/// "03 - Title", "03. Title" or "03 Title", as the number and the title.
+fn numbered(text: &str) -> Option<Numbered> {
+    let digits = text.chars().take_while(char::is_ascii_digit).count();
+    if digits == 0 || digits > 3 {
+        return None;
+    }
+    let number: u32 = text[..digits].parse().ok()?;
+    let rest = &text[digits..];
+    let rest = rest.trim_start_matches([' ', '-', '.', '_', ')']);
+    // Something has to come between, or "1979" would be a number and a title.
+    if rest.len() == text.len() - digits || rest.is_empty() {
+        return None;
+    }
+    Some((Some(number), rest.trim().to_owned()))
+}
+
+/// Songs without titles, which show their file names, or titles that start with their number.
+fn titles(album: i64, songs: &[&Song]) -> Option<Gap> {
+    let untitled: Vec<Change> = songs
+        .iter()
+        .filter(|song| song.tags.title.is_none())
+        .filter_map(|song| Some(change(song, Field::Title, Some(title_from_file(song)?))))
+        .collect();
+    if !untitled.is_empty() {
+        return Some(Gap {
+            key: key(Kind::NoTitles, &album.to_string(), &untitled),
+            kind: Kind::NoTitles,
+            album: Some(album),
+            question: "Should these songs be named after their files?".to_owned(),
+            evidence: vec![format!(
+                "{} no title, so their file names show, with the track number.",
+                plural(untitled.len(), "song has", "songs have")
+            )],
+            suggestion: None,
+            open: false,
+            changes: untitled,
+            source: "file",
+        });
+    }
+
+    // Only when most of the album does it, and the numbers agree, so "99 Problems" stays.
+    let parts: Vec<(&Song, Option<Numbered>)> =
+        songs.iter().map(|song| (*song, song.tags.title.as_deref().and_then(numbered))).collect();
+    let with: Vec<&(&Song, Option<Numbered>)> =
+        parts.iter().filter(|(_, part)| part.is_some()).collect();
+    if songs.len() < 3 || with.len() * 5 < songs.len() * 4 {
+        return None;
+    }
+    let agrees = with.iter().all(|(song, part)| {
+        let number = part.as_ref().and_then(|(number, _)| *number);
+        song.tags.number.is_none() || song.tags.number == number
+    });
+    if !agrees {
+        return None;
+    }
+    let mut changes = Vec::new();
+    for (song, part) in &with {
+        let Some((number, title)) = part else { continue };
+        changes.push(change(song, Field::Title, Some(title.clone())));
+        if song.tags.number.is_none() {
+            changes.push(change(song, Field::Number, number.map(|n| n.to_string())));
+        }
+    }
+    Some(Gap {
+        key: key(Kind::NumberedTitles, &album.to_string(), &changes),
+        kind: Kind::NumberedTitles,
+        album: Some(album),
+        question: "Should the track numbers come off these titles?".to_owned(),
+        evidence: vec![format!(
+            "{} of {} titles start with their track number.",
+            with.len(),
+            songs.len()
+        )],
+        suggestion: None,
+        open: false,
+        changes,
+        source: "title",
+    })
+}
+
+/// Songs without a track number, when their file names have one.
+fn numbers(album: i64, songs: &[&Song]) -> Option<Gap> {
+    let changes: Vec<Change> = songs
+        .iter()
+        .filter(|song| song.tags.number.is_none())
+        .filter_map(|song| {
+            let number = from_file(&song.path)?.0.filter(|n| (1..100).contains(n))?;
+            Some(change(song, Field::Number, Some(number.to_string())))
+        })
+        .collect();
+    if changes.is_empty() {
+        return None;
+    }
+    Some(Gap {
+        key: key(Kind::NoNumbers, &album.to_string(), &changes),
+        kind: Kind::NoNumbers,
+        album: Some(album),
+        question: "Should these songs take their track numbers from their files?".to_owned(),
+        evidence: vec![format!(
+            "{} no track number, but {} file names start with one.",
+            plural(changes.len(), "song has", "songs have"),
+            if changes.len() == 1 { "its" } else { "their" }
+        )],
+        suggestion: None,
+        open: false,
+        changes,
+        source: "file",
+    })
+}
+
+/// How untidy a name looks: punctuation at its ends, or a long word without a capital.
+fn untidy(name: &str) -> u8 {
+    let ends = name.starts_with(|c: char| !c.is_alphanumeric())
+        || name.ends_with(|c: char| !c.is_alphanumeric() && !matches!(c, ')' | ']' | '.' | '!'));
+    let lower = name
+        .split_whitespace()
+        .any(|word| word.chars().count() > 3 && word.starts_with(char::is_lowercase));
+    u8::from(ends) + u8::from(lower)
+}
+
+/// Artists spelled more than one way, in either of the two artist tags.
+fn spellings(library: &Library) -> Vec<Gap> {
+    let mut by_key = HashMap::<String, Vec<(String, &Song, Field)>>::new();
+    for album in library.albums() {
+        for song in library.songs_of(album) {
+            for field in [Field::Artist, Field::AlbumArtist] {
+                if let Some(name) = field.get(&song.tags) {
+                    by_key.entry(names::key(&name)).or_default().push((name, song, field));
+                }
+            }
+        }
+    }
+    let mut keys: Vec<&String> = by_key.keys().collect();
+    keys.sort();
+    let mut found = Vec::new();
+    for key_of in keys {
+        let uses = &by_key[key_of];
+        let mut counts: Vec<(&str, usize)> = Vec::new();
+        for (name, _, _) in uses {
+            match counts.iter_mut().find(|(known, _)| known == name) {
+                Some((_, times)) => *times += 1,
+                None => counts.push((name, 1)),
+            }
+        }
+        if counts.len() < 2 || key_of.is_empty() {
+            continue;
+        }
+        // The most common, unless it looks untidy and another doesn't.
+        counts.sort_by(|a, b| untidy(a.0).cmp(&untidy(b.0)).then(b.1.cmp(&a.1)).then(a.0.cmp(b.0)));
+        let best = counts[0].0.to_owned();
+        let changes: Vec<Change> = uses
+            .iter()
+            .filter(|(name, _, _)| *name != best)
+            .map(|(_, song, field)| change(song, *field, Some(best.clone())))
+            .collect();
+        let evidence = counts
+            .iter()
+            .map(|(name, times)| {
+                format!("\u{201c}{name}\u{201d} on {}.", plural(*times, "tag", "tags"))
+            })
+            .collect();
+        found.push(Gap {
+            key: key(Kind::Spellings, key_of, &changes),
+            kind: Kind::Spellings,
+            album: None,
+            question: "How should this artist be spelled?".to_owned(),
+            evidence,
+            suggestion: Some(best),
+            open: true,
+            changes,
+            source: "artist",
+        });
+    }
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each is "folder/file | artist | album | year | title", and an empty part is none.
+    fn library(songs: &[&str]) -> Library {
+        let song = |(id, text): (i64, &&str)| {
+            let parts: Vec<&str> = text.split('|').map(str::trim).collect();
+            let some = |text: &str| Some(text.to_owned()).filter(|text| !text.is_empty());
+            Song {
+                id,
+                track: id + 100,
+                path: parts[0].into(),
+                tags: Tags {
+                    artist: some(parts[1]),
+                    album: some(parts[2]),
+                    year: parts[3].parse().ok(),
+                    title: some(parts[4]),
+                    ..Tags::default()
+                },
+                heard: 0,
+                last_heard: None,
+            }
+        };
+        Library::new((1..).zip(songs).map(song).collect())
+    }
+
+    fn found(songs: &[&str]) -> Vec<(Kind, Option<String>, usize)> {
+        let gaps = gaps(&library(songs), &HashSet::new());
+        gaps.into_iter().map(|gap| (gap.kind, gap.suggestion, gap.changes.len())).collect()
+    }
+
+    #[test]
+    fn a_year_can_come_from_the_folder() {
+        let songs =
+            ["Album (1993)/a.mp3 | A | Album | | a", "Album (1993)/b.mp3 | A | Album | | b"];
+        assert_eq!(found(&songs), [(Kind::NoYear, Some("1993".into()), 2)]);
+        assert_eq!(year_in("1993 - Album"), Some(1993));
+        assert_eq!(year_in("Album 19934"), None);
+        assert_eq!(year_in("Album"), None);
+    }
+
+    #[test]
+    fn most_songs_decide_the_year() {
+        let songs = [
+            "x/a.mp3 | A | Album | 1993 | a",
+            "x/b.mp3 | A | Album | 1993 | b",
+            "x/c.mp3 | A | Album | 2004 | c",
+            "x/d.mp3 | A | Album |      | d",
+        ];
+        assert_eq!(found(&songs), [(Kind::Years, Some("1993".into()), 2)]);
+    }
+
+    #[test]
+    fn an_artist_takes_the_most_common_spelling() {
+        let songs = [
+            "x/a.mp3 | The Prodigy | X | 1997 | a",
+            "x/b.mp3 | The Prodigy | X | 1997 | b",
+            "y/c.mp3 | Prodigy     | Y | 1992 | c",
+        ];
+        assert_eq!(found(&songs), [(Kind::Spellings, Some("The Prodigy".into()), 1)]);
+    }
+
+    #[test]
+    fn a_tidy_spelling_wins_a_close_call() {
+        let songs = [
+            "x/a.mp3 | Steve angello | X | 2009 | a",
+            "x/b.mp3 | Steve angello | X | 2009 | b",
+            "y/c.mp3 | Steve Angello | Y | 2010 | c",
+        ];
+        assert_eq!(found(&songs), [(Kind::Spellings, Some("Steve Angello".into()), 2)]);
+        assert_eq!(untidy("Children of Bodom"), 0);
+        assert_eq!(untidy("Swedish House Mafia;"), 1);
+    }
+
+    #[test]
+    fn a_collection_isnt_asked_for_one_year() {
+        let songs = [
+            "x/a.mp3 | A | Singles | 1999 | a",
+            "x/b.mp3 | B | Singles | 2004 | b",
+            "x/c.mp3 | C | Singles | 2004 | c",
+        ];
+        assert!(found(&songs).is_empty());
+        let spread = [
+            "x/a.mp3 | A | EP-LP | 1981 | a",
+            "x/b.mp3 | A | EP-LP | 1982 | b",
+            "x/c.mp3 | A | EP-LP | 1983 | c",
+        ];
+        assert!(found(&spread).is_empty());
+    }
+
+    #[test]
+    fn numbers_come_off_titles_only_when_the_album_does_it() {
+        let tracks = [
+            "x/a.mp3 | A | X | 2000 | 01 - One",
+            "x/b.mp3 | A | X | 2000 | 02 - Two",
+            "x/c.mp3 | A | X | 2000 | 03 Three",
+        ];
+        let gaps = gaps(&library(&tracks), &HashSet::new());
+        let titles: Vec<_> = gaps[0].changes.iter().filter(|c| c.field == Field::Title).collect();
+        assert_eq!(titles[0].after.as_deref(), Some("One"));
+        assert_eq!(titles[2].after.as_deref(), Some("Three"));
+
+        let one = ["x/a.mp3 | A | X | 2000 | 99 Problems", "x/b.mp3 | A | X | 2000 | Other"];
+        assert!(found(&one).is_empty());
+        assert_eq!(numbered("1979"), None);
+    }
+
+    #[test]
+    fn a_missing_title_comes_from_the_file() {
+        let songs = ["x/03 - Song_Name.mp3 | A | X | 2000 |"];
+        // And its number, too.
+        assert_eq!(found(&songs), [(Kind::NoTitles, None, 1), (Kind::NoNumbers, None, 1)]);
+        let gaps = gaps(&library(&songs), &HashSet::new());
+        assert_eq!(gaps[0].changes[0].after.as_deref(), Some("Song Name"));
+    }
+
+    #[test]
+    fn a_skipped_gap_stays_skipped_until_its_tags_change() {
+        let songs = ["Album (1993)/a.mp3 | A | Album | | a"];
+        let gap = gaps(&library(&songs), &HashSet::new()).remove(0);
+        let skipped = HashSet::from([gap.key]);
+        assert!(gaps(&library(&songs), &skipped).is_empty());
+        let other =
+            ["Album (1993)/a.mp3 | A | Album | | b", "Album (1993)/b.mp3 | A | Album | | a"];
+        assert_eq!(gaps(&library(&other), &skipped).len(), 1);
+    }
+}

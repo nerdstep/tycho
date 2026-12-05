@@ -5,6 +5,7 @@ import {
   Search,
   Shuffle,
   Sparkles,
+  WandSparkles,
   X,
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -18,8 +19,9 @@ import { Player } from './components/Player'
 import { FailedFiles, Problem } from './components/Problem'
 import { Results } from './components/Results'
 import { StarField } from './components/StarField'
+import { TidyPage } from './components/Tidy'
 import { Button } from './components/ui/button'
-import { RunContext, useLibrary, useSearch, useSignal, useSongs } from './lib/state'
+import { RunContext, useLibrary, useSearch, useSignal, useSongs, useTidy } from './lib/state'
 import { cn } from './lib/utils'
 
 export function App() {
@@ -27,6 +29,8 @@ export function App() {
   const { library, places, scan, sky, reload } = useLibrary(setFailed)
   const songs = useSongs()
   const signal = useSignal(library, setFailed)
+  const [tidy, refreshTidy] = useTidy(library, setFailed)
+  const [tidying, setTidying] = useState(false)
   const [query, setQuery] = useState('')
   const matches = useSearch(query, library)
   const [opened, setOpened] = useState<number | null>(null)
@@ -105,6 +109,24 @@ export function App() {
                 <Shuffle className="size-4.5" />
                 Shuffle
               </Button>
+              {(tidy.gaps.length > 0 || tidy.decisions.length > 0) && (
+                <Button
+                  variant="outline"
+                  aria-label={`Tidy up, ${tidy.gaps.length} gaps`}
+                  title="Tidy up"
+                  className="h-10 gap-2 px-3"
+                  onClick={() => {
+                    setOpened(null)
+                    setTidying(true)
+                    setSmall('library')
+                  }}
+                >
+                  <WandSparkles className="size-4.5" />
+                  {tidy.gaps.length > 0 && (
+                    <span className="text-data tabular-nums">{tidy.gaps.length}</span>
+                  )}
+                </Button>
+              )}
               <Folders
                 folders={library.folders}
                 isScanning={scan.running !== null}
@@ -154,7 +176,7 @@ export function App() {
                 signalInPlayer={!songs.current}
                 sky={sky}
                 playing={songs.current?.album}
-                hidden={view !== 'albums' || album !== undefined || matches !== null}
+                hidden={view !== 'albums' || tidying || album !== undefined || matches !== null}
                 onOpen={open}
               />
               <StarField
@@ -165,9 +187,19 @@ export function App() {
                 sonar={sonar}
                 entered={entered}
                 isScanning={scan.running !== null}
-                hidden={view !== 'stars' || album !== undefined || matches !== null}
+                hidden={view !== 'stars' || tidying || album !== undefined || matches !== null}
                 onOpen={open}
               />
+              {tidying && album === undefined && matches === null && (
+                <TidyPage
+                  tidy={tidy}
+                  places={places}
+                  sky={sky}
+                  onBack={() => setTidying(false)}
+                  onOpen={open}
+                  onChange={() => void refreshTidy()}
+                />
+              )}
               {matches && (
                 <Results
                   query={query}
@@ -189,7 +221,15 @@ export function App() {
                   album={album}
                   sky={sky}
                   playing={playing}
-                  back={matches ? 'Search results' : view === 'stars' ? 'Star field' : 'Albums'}
+                  back={
+                    matches
+                      ? 'Search results'
+                      : tidying
+                        ? 'Tidy up'
+                        : view === 'stars'
+                          ? 'Star field'
+                          : 'Albums'
+                  }
                   onBack={() => setOpened(null)}
                   onArtist={find}
                 />

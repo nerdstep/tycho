@@ -15,7 +15,23 @@ use crate::{
     names::{self, Words},
     signal::{Answer, Offer, Today},
     tags::Tags,
+    tidy::{Change, Field},
 };
+
+/// A change to a file's tags, decided in Tycho.
+#[derive(Debug, Clone)]
+pub struct Fix {
+    pub id: i64,
+    pub path: PathBuf,
+    pub field: Field,
+    pub value: Option<String>,
+    /// What the file said.
+    pub before: Option<String>,
+    pub source: String,
+    pub about: String,
+    pub decided_at: i64,
+    pub applied_at: Option<i64>,
+}
 
 const BACKUP_EVERY: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const BACKUPS: usize = 4;
@@ -216,6 +232,37 @@ impl Db {
                  COMMIT;",
             )?;
         }
+        if version < 3 {
+            conn.execute_batch(
+                "BEGIN IMMEDIATE;
+                 -- Changes to what a file's tags say, decided in Tycho. Only applying them
+                 -- writes them into the file. Never deleted from.
+                 CREATE TABLE fixes (
+                     id         INTEGER PRIMARY KEY,
+                     path       TEXT    NOT NULL,
+                     field      TEXT    NOT NULL,
+                     -- Empty to take the tag away.
+                     value      TEXT,
+                     -- What the file said, to undo it.
+                     before     TEXT,
+                     -- Where the suggestion came from.
+                     source     TEXT    NOT NULL,
+                     -- What it was about, for people. The fixes of one decision share it.
+                     about      TEXT    NOT NULL,
+                     decided_at INTEGER NOT NULL,
+                     applied_at INTEGER,
+                     undone_at  INTEGER
+                 );
+                 CREATE INDEX fixes_by_path ON fixes (path);
+                 -- Gaps that were left as they are, by what they were about.
+                 CREATE TABLE skips (
+                     gap        TEXT    PRIMARY KEY,
+                     decided_at INTEGER NOT NULL
+                 );
+                 PRAGMA user_version = 3;
+                 COMMIT;",
+            )?;
+        }
         Ok(Self(conn))
     }
 
@@ -341,6 +388,19 @@ impl Db {
             })
         })?;
         let mut songs: Vec<Song> = songs.collect::<rusqlite::Result<_>>()?;
+        // What the tags say, as fixed in Tycho.
+        let fixes = self.fixes()?;
+        if !fixes.is_empty() {
+            let mut by_path = HashMap::<&Path, Vec<&Fix>>::new();
+            for fix in &fixes {
+                by_path.entry(&fix.path).or_default().push(fix);
+            }
+            for song in &mut songs {
+                for fix in by_path.get(song.path.as_path()).into_iter().flatten() {
+                    fix.field.set(&mut song.tags, fix.value.as_deref());
+                }
+            }
+        }
         songs.sort_by_cached_key(|song| {
             let Tags { disc, number, .. } = song.tags;
             let folder = song.path.parent().map(Path::to_owned);
@@ -348,6 +408,96 @@ impl Db {
             (folder, album, disc, number, song.path.clone())
         });
         Ok(songs)
+    }
+
+    /// The fixes that weren't undone, the oldest first.
+    pub fn fixes(&self) -> Result<Vec<Fix>> {
+        let mut query = self.0.prepare(
+            "SELECT id, path, field, value, before, source, about, decided_at, applied_at
+             FROM fixes WHERE undone_at IS NULL ORDER BY decided_at, id",
+        )?;
+        let fixes = query.query_map([], |r| {
+            Ok((
+                Fix {
+                    id: r.get("id")?,
+                    path: PathBuf::from(r.get::<_, String>("path")?),
+                    field: Field::Title,
+                    value: r.get("value")?,
+                    before: r.get("before")?,
+                    source: r.get("source")?,
+                    about: r.get("about")?,
+                    decided_at: r.get("decided_at")?,
+                    applied_at: r.get("applied_at")?,
+                },
+                r.get::<_, String>("field")?,
+            ))
+        })?;
+        let mut found = Vec::new();
+        for fix in fixes {
+            let (fix, field) = fix?;
+            // One from a later version of Tycho is left alone.
+            if let Some(field) = Field::from_name(&field) {
+                found.push(Fix { field, ..fix });
+            }
+        }
+        Ok(found)
+    }
+
+    /// Saves the fixes of one decision, and returns when it was made. A file's earlier fix to the
+    /// same tag is replaced.
+    pub fn fix(&mut self, changes: &[Change], source: &str, about: &str) -> Result<i64> {
+        let at = now();
+        let tx = self.0.transaction()?;
+        for change in changes {
+            let path = text(&change.path)?;
+            let column = change.field.name();
+            // What the file itself says, whatever was fixed before.
+            let before: Option<String> = tx
+                .query_row(
+                    &format!("SELECT CAST({column} AS TEXT) FROM files WHERE path = ?1"),
+                    [path],
+                    |r| r.get(0),
+                )
+                .unwrap_or(None);
+            tx.execute(
+                "UPDATE fixes SET undone_at = ?3
+                 WHERE path = ?1 AND field = ?2 AND undone_at IS NULL",
+                params![path, column, at],
+            )?;
+            tx.execute(
+                "INSERT INTO fixes (path, field, value, before, source, about, decided_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![path, column, change.after, before, source, about, at],
+            )?;
+        }
+        tx.commit()?;
+        Ok(at)
+    }
+
+    /// Undoes the fixes of one decision, or every one there is.
+    pub fn undo_fixes(&self, decided_at: Option<i64>) -> Result<()> {
+        self.0.execute(
+            "UPDATE fixes SET undone_at = ?1
+             WHERE undone_at IS NULL AND (?2 IS NULL OR decided_at = ?2)",
+            params![now(), decided_at],
+        )?;
+        Ok(())
+    }
+
+    /// Leaves a gap as it is.
+    pub fn skip(&self, gap: &str) -> Result<()> {
+        self.0.execute(
+            "INSERT OR REPLACE INTO skips (gap, decided_at) VALUES (?1, ?2)",
+            params![gap, now()],
+        )?;
+        Ok(())
+    }
+
+    /// The gaps that were left as they are.
+    pub fn skips(&self) -> Result<std::collections::HashSet<String>> {
+        let mut query = self.0.prepare("SELECT gap FROM skips")?;
+        let skips = query.query_map([], |r| r.get(0))?;
+        Ok(skips.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Saved right away, so a crash doesn't lose it. Returns its ID.
@@ -612,12 +762,38 @@ pub(crate) mod tests {
         let path = folder.path().join("old.db");
         let db = with_files(&[found("music/a", 1, 5)]).copy_to(&path);
         db.start_play(db.songs().unwrap()[0].track, From::Picked).unwrap();
-        db.0.execute_batch("DROP TABLE signals; PRAGMA user_version = 1;").unwrap();
+        db.0.execute_batch(
+            "DROP TABLE signals; DROP TABLE fixes; DROP TABLE skips; PRAGMA user_version = 1;",
+        )
+        .unwrap();
         drop(db);
 
         let db = Db::open(&path).unwrap();
         assert!(db.offers().unwrap().is_empty());
         assert_eq!(db.totals().unwrap().plays, 1);
+    }
+
+    #[test]
+    fn a_fix_shows_until_it_is_undone() {
+        let mut db = with_songs(&["music/a", "music/b"]);
+        let song = &db.songs().unwrap()[0];
+        let change = Change {
+            song: song.id,
+            path: song.path.clone(),
+            field: Field::Year,
+            before: None,
+            after: Some("1993".into()),
+        };
+        db.fix(std::slice::from_ref(&change), "folder", "A: the year").unwrap();
+        assert_eq!(db.songs().unwrap()[0].tags.year, Some(1993));
+        assert_eq!(db.songs().unwrap()[1].tags.year, None);
+        // A later fix to the same tag takes its place.
+        db.fix(&[Change { after: Some("1994".into()), ..change }], "typed", "A: the year").unwrap();
+        assert_eq!(db.songs().unwrap()[0].tags.year, Some(1994));
+        assert_eq!(db.fixes().unwrap().len(), 1);
+        db.undo_fixes(None).unwrap();
+        assert_eq!(db.songs().unwrap()[0].tags.year, None);
+        assert!(db.fixes().unwrap().is_empty());
     }
 
     #[test]

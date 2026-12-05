@@ -6,6 +6,7 @@ mod panel;
 mod player;
 mod signal;
 mod store;
+mod tidy;
 
 use std::{path::PathBuf, sync::RwLock};
 
@@ -112,6 +113,10 @@ pub fn run() {
             signal::get_signal,
             signal::swap_signal,
             signal::dismiss_signal,
+            tidy::get_tidy,
+            tidy::accept_gap,
+            tidy::skip_gap,
+            tidy::undo_fixes,
         ])
         .setup(move |app| {
             let folder = match test_folder {

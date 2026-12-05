@@ -30,6 +30,7 @@ tycho-cli shuffle [words]    Play tracks at random, uncharted ones first
 tycho-cli history            The last plays
 tycho-cli stats              How much of the collection is charted
 tycho-cli issues             Files whose tags could use some attention
+tycho-cli gaps               What Tycho would ask to tidy, and what it suggests
 
 --volume <0-100> sets how loud it starts. Keys while playing:
 space  pause      n  next      left/right  10 seconds      up/down  volume      q  quit
@@ -79,6 +80,7 @@ fn run() -> Result<()> {
         "history" => history(&open(&folder)?),
         "stats" => stats(&open(&folder)?),
         "issues" => issues(&open(&folder)?),
+        "gaps" => gaps(&open(&folder)?),
         "help" | "--help" | "-h" => {
             println!("{HELP}");
             Ok(())
@@ -288,6 +290,36 @@ fn stats(db: &Db) -> Result<()> {
     let share = 100.0 * f64::from(totals.charted) / f64::from(totals.tracks.max(1));
     println!("{} charted ({share:.1}%)", totals.charted);
     println!("{} plays, {:.1} hours listened", totals.plays, hours(totals.listened_ms));
+    Ok(())
+}
+
+fn gaps(db: &Db) -> Result<()> {
+    let library = Library::new(db.songs()?);
+    let gaps = tycho_core::tidy::gaps(&library, &db.skips()?);
+    let mut kinds = BTreeMap::<String, usize>::new();
+    for gap in &gaps {
+        *kinds.entry(format!("{:?}", gap.kind)).or_default() += 1;
+    }
+    println!(
+        "{} gaps: {kinds:?}
+",
+        gaps.len()
+    );
+    for gap in &gaps {
+        let album = gap.album.and_then(|id| library.album(id));
+        let about = album.map_or(String::new(), |a| format!("  [{} - {}]", a.artist, a.title));
+        println!("{}{about}", gap.question);
+        for line in &gap.evidence {
+            println!("    {line}");
+        }
+        let suggestion = gap.suggestion.as_deref().unwrap_or("(each song its own)");
+        println!("    -> {suggestion}, changing {} tags", gap.changes.len());
+        for change in gap.changes.iter().take(3) {
+            let before = change.before.as_deref().unwrap_or("-");
+            let after = change.after.as_deref().unwrap_or("-");
+            println!("       {:?}: {before} => {after}", change.field);
+        }
+    }
     Ok(())
 }
 

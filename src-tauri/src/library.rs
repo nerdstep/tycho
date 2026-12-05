@@ -282,7 +282,8 @@ fn scan_all(app: &AppHandle) -> Result<ScanView> {
     Ok(ScanView { running: None, problem, failed })
 }
 
-fn reload(app: &AppHandle) -> Result<()> {
+/// Reads the library again, as its files or its fixes changed.
+pub fn reload(app: &AppHandle) -> Result<()> {
     let tycho = app.state::<Tycho>();
     let library = Library::new(tycho.open_db()?.songs()?);
     *tycho.library.write().unwrap_or_else(PoisonError::into_inner) = library;

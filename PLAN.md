@@ -111,9 +111,11 @@ Tycho shows where tags have gaps, as the star field makes them plain to see: alb
 
 Measured on the collection it's designed against: 16 albums have no year at all, 9 disagree within themselves about the year and 8 about the genre, 16 artists are spelled more than one way, 96 songs have no title and 40 titles start with their track number, and 417 songs have no track number. That's about 60 decisions, not 5,161 files.
 
+- **A button with the number of gaps,** next to the folders, opens "Tidy up". `tycho-cli gaps` lists them all, for checking the suggestions.
 - **One question at a time,** with a suggested answer and the evidence for it: "8 of 10 songs say 1993, 2 say 2004. 1993?" It can be taken, changed or skipped. A skipped one doesn't come back unless the tags change.
 - **The gaps people notice first come first:** what moves something in the star field or splits it, such as a missing year or an artist spelled two ways, before what only a tag editor would show, such as a missing album artist.
-- **Evidence from the library itself:** what most songs of an album agree on, the names of folders ("Artist - Album (1993)") and files ("03 - Title.mp3"), and how an artist is spelled on their other albums.
+- **Evidence from the library itself:** what most songs of an album agree on, the names of folders ("Artist - Album (1993)"), its title and files ("03 - Title.mp3"), and how an artist is spelled on their other albums. Songs have to agree by two to one for Tycho to suggest their year or genre. A close call between spellings goes to the tidier one: "Steve Angello" over "Steve angello". Folders of singles, and albums of more than 60 songs, aren't asked for one year, genre or order.
+- **What's found on the collection it's designed against:** 56 gaps. 19 artists spelled more than one way, 11 albums without a year (of which 3 get one from their names), 4 that disagree on the year and 3 on the genre, 8 albums with songs that have no title, 2 with numbers in their titles, and 9 without track numbers that their files have.
 - **Evidence from online, after one yes:** MusicBrainz for years, track lists and genres, and the Cover Art Archive for missing covers and albums that show their back first. Only the names of the artist and album are sent, and nothing about listening.
 - **A fix is kept in Tycho first.** It's shown everywhere in Tycho straight away, and the file stays as it was. Fixes are undone one by one, or all at once.
 - **Applying fixes writes them into the files,** only when someone asks, after a list of every file and what will change in it. The tags they replace are kept, so applying can be undone too. Writing tags doesn't change a track's fingerprint, which is of the audio, so its history stays.
@@ -224,9 +226,9 @@ Done when it's the player used every day.
 
 ### 3. Tidy
 
-- [ ] Find gaps from the library itself, ranked by what's noticed first
-- [ ] One question at a time, with a suggestion and the evidence
-- [ ] Fixes kept in Tycho, shown everywhere, undone one by one
+- [x] Find gaps from the library itself, ranked by what's noticed first
+- [x] One question at a time, with a suggestion and the evidence
+- [x] Fixes kept in Tycho, shown everywhere, undone one by one
 - [ ] Apply fixes to the files, after a list of the changes, and undo that
 - [ ] Look up years, track lists, genres and covers online, after one yes
 
