@@ -191,6 +191,7 @@ in float a_count;
 
 uniform float u_dpr;
 uniform float u_zoom;
+uniform float u_reveal;
 
 out float v_away;
 out float v_strength;
@@ -205,6 +206,12 @@ void main() {
   v_away = a_away;
   // It fades as the view comes close, where the stars themselves are enough.
   v_strength = u_lift * clamp(2.5 / u_zoom, 0.0, 1.0) * (0.6 + 0.4 * sqrt(a_count / 12.0));
+
+  // It comes in behind the opening sweep with the stars, fading in as the beam goes by.
+  float angle = mod(atan(a_middle.x, -a_middle.y) + TWIST * u_lift * length(a_middle), 6.2831853);
+  float behind = u_reveal * 6.2831853 - angle;
+  if (behind < 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  v_strength *= u_reveal >= 1.0 ? 1.0 : clamp(behind / 0.8, 0.0, 1.0);
 }
 `
 
@@ -475,7 +482,7 @@ export class StarLayer {
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
 
     // The haze first, behind the stars, and only in a galaxy. It's drawn small, then spread.
-    if (f.lift > 0.02 && reveal >= 1) {
+    if (f.lift > 0.02) {
       const [w, h] = this.hazeTarget()
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.hazeBuffer)
       gl.viewport(0, 0, w, h)
@@ -484,6 +491,7 @@ export class StarLayer {
       haze.look(f)
       gl.uniform1f(haze.uniform('u_dpr'), dpr / HAZE_SCALE)
       gl.uniform1f(haze.uniform('u_zoom'), f.view.zoom)
+      gl.uniform1f(haze.uniform('u_reveal'), reveal)
       gl.uniform3fv(haze.uniform('u_uncharted'), rgb(c.uncharted))
       gl.uniform3fv(haze.uniform('u_data'), rgb(c.data))
       gl.bindVertexArray(haze.vertices)
