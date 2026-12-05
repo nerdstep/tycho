@@ -174,9 +174,12 @@ export interface Gap {
 /** One decision, which fixed one or more tags. */
 export interface Decision {
   at: number
+  /** What of which: "Year of Cross", "Spelling of Korn". */
   about: string
   fixes: number
   applied: number
+  /** What it set every tag to, when that's one value. */
+  value: string | null
 }
 
 /** One tag of one file, as it would be written. */

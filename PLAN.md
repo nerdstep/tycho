@@ -142,6 +142,7 @@ skips  (id, gap, decided_at)  -- a gap that was left as it is, by what it was ab
 ```
 
 - **A fix belongs to a file,** as tags do. `before` is what the tag said, kept for undoing. `source` is where the suggestion came from: the album, the folder, the file name, a song's title, the artist, MusicBrainz, Discogs, or someone typing it.
+- **A decision is labelled what of which,** the same way for every kind: "Year of Cross: 1993", "Spelling of Korn", "Titles of Disc A". Labels written before that were rewritten to match.
 - **A gap is known by what it's about,** such as "the year of this album", so skipping survives a rescan, but not a change to the tags it was about.
 
 ## Design

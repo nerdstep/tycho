@@ -16,6 +16,7 @@ import {
   api,
   type Answer,
   type Change,
+  type Decision,
   type Field,
   type Gap,
   type Site,
@@ -35,14 +36,22 @@ import { Cover } from './Cover'
 /** What each kind of gap is called, for people. */
 const KINDS: Record<Gap['kind'], string> = {
   noYear: 'No year',
-  spellings: 'Spelled more than one way',
-  artist: 'Another artist',
+  spellings: 'Spellings disagree',
+  artist: 'Credited to someone else',
   years: 'Years disagree',
   noTitles: 'No titles',
   numberedTitles: 'Numbers in titles',
   genres: 'Genres disagree',
   noNumbers: 'No track numbers',
 }
+
+/** What a decision did, for the list of fixes: "Year of Cross: 1993", or "Titles of Cross". */
+const labelOf = ({ about, value }: Decision) =>
+  value && !about.endsWith(value) ? `${about}: ${value}` : about
+
+/** What a decision did, as a sentence: "Year of Cross is now 1993." */
+const said = ({ about, value }: Decision) =>
+  value && !about.endsWith(value) ? `${about} is now ${value}.` : `${about} fixed.`
 
 /** What each site is called. */
 const SITES: Record<Site, string> = { musicBrainz: 'MusicBrainz', discogs: 'Discogs' }
@@ -78,6 +87,10 @@ export function TidyPage({
   const [answered, setAnswered] = useState<{ album: number | null; after: number | null } | null>(
     null,
   )
+  /** While an answer is being saved, so it can't be given twice. */
+  const [saving, setSaving] = useState(false)
+  /** The same, at once: a second click can come before the button shows it's disabled. */
+  const isSavingNow = useRef(false)
   const [latest] = tidy.decisions
   const justFixed = answered && latest && latest.at !== answered.after ? latest : null
   /** The gap being looked up online, and the one waiting for a yes to that. */
@@ -119,7 +132,7 @@ export function TidyPage({
           {tidy.gaps.length === 0
             ? 'Nothing left to tidy.'
             : `${count(tidy.gaps.length, 'gap')} in your tags, the ones you’d notice first at the top.`}{' '}
-          Fixes show in Tycho right away. Your files stay as they are.
+          Fixes show in Tycho right away, and reach your files only when you apply them.
         </p>
       </div>
 
@@ -127,7 +140,7 @@ export function TidyPage({
         <p className="mb-2 flex max-w-2xl items-center gap-1.5 text-[13px] text-muted-foreground animate-in fade-in">
           <Check className="size-4 shrink-0 text-data" />
           <span className="truncate">
-            Just fixed: {justFixed.about}.
+            {said(justFixed)}
             {gap.album !== null &&
               gap.album === answered?.album &&
               ' One more question about this album.'}
@@ -151,13 +164,22 @@ export function TidyPage({
           onAddDiscogs={() => setAddingDiscogs({ key: gap.key })}
           onShowFound={(site) => run(() => api.showFound(gap.key, site))}
           onOpen={onOpen}
-          onAccept={(value) =>
+          isSaving={saving}
+          onAccept={(value) => {
+            if (isSavingNow.current) return
+            isSavingNow.current = true
+            setSaving(true)
+            const after = latest?.at ?? null
             run(async () => {
-              const after = latest?.at ?? null
-              await api.acceptGap(gap.key, value)
-              setAnswered({ album: gap.album, after })
+              try {
+                await api.acceptGap(gap.key, value)
+                setAnswered({ album: gap.album, after })
+              } finally {
+                isSavingNow.current = false
+                setSaving(false)
+              }
             })
-          }
+          }}
           onSkip={() =>
             run(async () => {
               setAnswered(null)
@@ -265,6 +287,7 @@ function Question({
   sky,
   lookups,
   discogs,
+  isSaving,
   isLooking,
   lookupFailed,
   onLookUp,
@@ -283,6 +306,8 @@ function Question({
   lookups: boolean
   /** Whether Discogs is asked too. */
   discogs: boolean
+  /** While an answer is being saved. */
+  isSaving: boolean
   isLooking: boolean
   /** Why looking it up didn't work, if it didn't. */
   lookupFailed: string | null
@@ -317,7 +342,7 @@ function Question({
   const isYear = gap.kind === 'noYear' || gap.kind === 'years'
   const valid = !typing || (isYear ? /^(19|20)\d\d$/.test(value.trim()) : value.trim() !== '')
   const accept = () => {
-    if (valid) onAccept(typing ? value.trim() : null)
+    if (valid && !isSaving) onAccept(typing ? value.trim() : null)
   }
   /** Back to the suggestion, if there is one to go back to. */
   const canCancel = typing && gap.suggestion !== null
@@ -435,6 +460,7 @@ function Question({
                     variant="outline"
                     size="sm"
                     title={`Use ${other} instead`}
+                    disabled={isSaving}
                     onClick={() => onAccept(other)}
                   >
                     {other}
@@ -454,7 +480,7 @@ function Question({
       </div>
 
       <div className="mt-4 flex flex-wrap gap-2">
-        <Button onClick={accept} disabled={!valid}>
+        <Button onClick={accept} disabled={!valid || isSaving}>
           <Check />
           {typing ? 'Use this' : 'Accept'}
         </Button>
@@ -600,7 +626,7 @@ function Fixed({
                 <Check className="size-4 shrink-0 text-muted-foreground" />
               )}
               <span className="min-w-0 flex-1">
-                <span className="block truncate">{decision.about}</span>
+                <span className="block truncate">{labelOf(decision)}</span>
                 <span className="block text-[13px] text-muted-foreground tabular-nums">
                   {count(decision.fixes, 'tag')} ·{' '}
                   {inFiles

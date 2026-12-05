@@ -88,6 +88,10 @@ struct DecisionView {
     fixes: usize,
     /// How many of those were written to the files.
     applied: usize,
+    /// What it set every tag to, when that's one value.
+    value: Option<String>,
+    #[serde(skip)]
+    varied: bool,
 }
 
 fn view(tycho: &Tycho) -> Result<TidyView> {
@@ -99,14 +103,20 @@ fn view(tycho: &Tycho) -> Result<TidyView> {
             Some(last) if last.at == fix.decided_at => {
                 last.fixes += 1;
                 last.applied += usize::from(fix.applied_at.is_some());
+                last.varied |= last.value != fix.value;
             }
             _ => decisions.push(DecisionView {
                 at: fix.decided_at,
                 about: fix.about,
                 fixes: 1,
                 applied: usize::from(fix.applied_at.is_some()),
+                value: fix.value,
+                varied: false,
             }),
         }
+    }
+    for decision in decisions.iter_mut().filter(|decision| decision.varied) {
+        decision.value = None;
     }
     Ok(TidyView {
         gaps,
@@ -255,14 +265,22 @@ pub fn accept_gap(
 ) -> Result<(), String> {
     let accept = || -> Result<()> {
         let gap = the(&tycho, &key)?;
-        let (changes, source) = match value.as_deref() {
-            Some(value) if gap.open => (gap.changes_with(value), "typed"),
-            _ => (gap.changes.clone(), gap.source),
+        let taken = value.as_deref().filter(|_| gap.open);
+        let (changes, source) = match taken {
+            // One of the alternatives came from the same evidence, and anything else was typed.
+            Some(value) if gap.alternatives.iter().any(|other| other == value) => {
+                (gap.changes_with(value), gap.source)
+            }
+            Some(value) => (gap.changes_with(value), "typed"),
+            None => (gap.changes.clone(), gap.source),
         };
         let changes: Vec<Change> =
             changes.into_iter().filter(|change| change.before != change.after).collect();
-        anyhow::ensure!(!changes.is_empty(), "Nothing would change.");
-        let about = gap.about(&tycho.library());
+        anyhow::ensure!(
+            !changes.is_empty(),
+            "The tags say that already, so there’s nothing to change."
+        );
+        let about = gap.about(&tycho.library(), taken);
         tycho.open_db()?.fix(&changes, source, &about)?;
         library::reload(&app)
     };

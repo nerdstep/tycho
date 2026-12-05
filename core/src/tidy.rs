@@ -156,33 +156,44 @@ pub struct Gap {
     pub found: Vec<Answer>,
     /// What taking the suggestion would change.
     pub changes: Vec<Change>,
+    /// Every tag it's about, including those that say the suggestion already, so another answer
+    /// changes the right ones. Empty when that's the same as `changes`.
+    #[serde(skip)]
+    pub all: Vec<Change>,
     /// Where the suggestion came from: the album, a folder, a title, a file, or the artist.
     pub source: &'static str,
 }
 
 impl Gap {
-    /// What would change with a value of someone's own, for one that's open.
+    /// What would change with another value, someone's own or one of the alternatives, for a gap
+    /// that's open to one. Tags that say it already stay out.
     pub fn changes_with(&self, value: &str) -> Vec<Change> {
         let value = value.trim();
         let value = Some(value.to_owned()).filter(|value| !value.is_empty());
-        self.changes
+        let about = if self.all.is_empty() { &self.changes } else { &self.all };
+        about
             .iter()
             .map(|change| Change { after: value.clone(), ..change.clone() })
+            .filter(|change| change.before != change.after)
             .collect()
     }
 
-    /// A short line for the list of what was fixed.
-    pub fn about(&self, library: &Library) -> String {
+    /// What was fixed, for the list of fixes: what of which, such as "Year of Cross" or
+    /// "Spelling of Korn". `value` is the answer taken.
+    pub fn about(&self, library: &Library, value: Option<&str>) -> String {
+        let what = match self.kind {
+            Kind::NoYear | Kind::Years => "Year",
+            Kind::Spellings => "Spelling",
+            Kind::Artist => "Artist",
+            Kind::Genres => "Genre",
+            Kind::NoTitles | Kind::NumberedTitles => "Titles",
+            Kind::NoNumbers => "Track numbers",
+        };
         let album = self.album.and_then(|id| library.album(id)).map(|album| album.title.clone());
-        let value = self.suggestion.clone().unwrap_or_default();
-        match (self.kind, album) {
-            (Kind::NoYear | Kind::Years, Some(album)) => format!("{album}: the year"),
-            (Kind::Artist, Some(album)) => format!("{album}: the artist"),
-            (Kind::Genres, Some(album)) => format!("{album}: the genre"),
-            (Kind::NoTitles | Kind::NumberedTitles, Some(album)) => format!("{album}: titles"),
-            (Kind::NoNumbers, Some(album)) => format!("{album}: track numbers"),
-            _ => format!("Spelled {value}"),
-        }
+        let value = value.or(self.suggestion.as_deref()).unwrap_or_default();
+        // A spelling is of the artist, as it's spelled now.
+        let which = album.filter(|_| self.kind != Kind::Spellings).unwrap_or(value.to_owned());
+        format!("{what} of {which}")
     }
 }
 
@@ -273,6 +284,7 @@ fn credited(album: &Album, songs: &[&Song], known: &Known) -> Option<Gap> {
         can_look_up: false,
         found: vec![Answer { site: known.site, known: Some(known.clone()) }],
         changes,
+        all: Vec::new(),
         source: match known.site {
             Site::MusicBrainz => "musicbrainz",
             Site::Discogs => "discogs",
@@ -473,6 +485,7 @@ fn years(album: &Album, songs: &[&Song]) -> Option<Gap> {
             can_look_up,
             found: Vec::new(),
             changes,
+            all: Vec::new(),
             source,
         });
     }
@@ -501,11 +514,10 @@ fn agreement(album: i64, songs: &[&Song], field: Field) -> Option<Gap> {
     if (times as f64) < known as f64 * AGREEING {
         return None;
     }
-    let changes: Vec<Change> = songs
-        .iter()
-        .filter(|song| field.get(&song.tags).as_deref() != Some(best.as_str()))
-        .map(|song| change(song, field, Some(best.clone())))
-        .collect();
+    let all: Vec<Change> =
+        songs.iter().map(|song| change(song, field, Some(best.clone()))).collect();
+    let changes: Vec<Change> =
+        all.iter().filter(|change| change.before != change.after).cloned().collect();
     let mut evidence: Vec<String> = counts
         .iter()
         .map(|(value, times)| format!("{} {value}.", plural(*times, "song says", "songs say")))
@@ -531,7 +543,7 @@ fn agreement(album: i64, songs: &[&Song], field: Field) -> Option<Gap> {
         }
     }
     let (kind, question) = match field {
-        Field::Year => (Kind::Years, "Which year is this album from?"),
+        Field::Year => (Kind::Years, "When did this album come out?"),
         _ => (Kind::Genres, "Which genre is this album?"),
     };
     Some(Gap {
@@ -546,6 +558,7 @@ fn agreement(album: i64, songs: &[&Song], field: Field) -> Option<Gap> {
         can_look_up: false,
         found: Vec::new(),
         changes,
+        all,
         source: "album",
     })
 }
@@ -612,6 +625,7 @@ fn titles(album: i64, songs: &[&Song]) -> Option<Gap> {
             can_look_up: false,
             found: Vec::new(),
             changes: untitled,
+            all: Vec::new(),
             source: "file",
         });
     }
@@ -655,6 +669,7 @@ fn titles(album: i64, songs: &[&Song]) -> Option<Gap> {
         can_look_up: false,
         found: Vec::new(),
         changes,
+        all: Vec::new(),
         source: "title",
     })
 }
@@ -688,6 +703,7 @@ fn numbers(album: i64, songs: &[&Song]) -> Option<Gap> {
         can_look_up: false,
         found: Vec::new(),
         changes,
+        all: Vec::new(),
         source: "file",
     })
 }
@@ -732,11 +748,10 @@ fn spellings(library: &Library) -> Vec<Gap> {
         // The most common, unless it looks untidy and another doesn't.
         counts.sort_by(|a, b| untidy(a.0).cmp(&untidy(b.0)).then(b.1.cmp(&a.1)).then(a.0.cmp(b.0)));
         let best = counts[0].0.to_owned();
-        let changes: Vec<Change> = uses
-            .iter()
-            .filter(|(name, _, _)| *name != best)
-            .map(|(_, song, field)| change(song, *field, Some(best.clone())))
-            .collect();
+        let all: Vec<Change> =
+            uses.iter().map(|(_, song, field)| change(song, *field, Some(best.clone()))).collect();
+        let changes: Vec<Change> =
+            all.iter().filter(|change| change.before != change.after).cloned().collect();
         let evidence = counts
             .iter()
             .map(|(name, times)| {
@@ -755,6 +770,7 @@ fn spellings(library: &Library) -> Vec<Gap> {
             can_look_up: false,
             found: Vec::new(),
             changes,
+            all,
             source: "artist",
         });
     }
@@ -975,5 +991,30 @@ mod tests {
         assert_eq!((artist.kind, artist.suggestion.as_deref()), (Kind::Artist, Some("Atmos")));
         assert_eq!(artist.changes.len(), 3);
         assert!(artist.changes.iter().all(|change| change.field == Field::Artist));
+    }
+
+    #[test]
+    fn another_spelling_changes_the_tags_spelled_like_the_suggestion() {
+        let songs = [
+            "a/1.mp3 | Del The Funky | A | 2000 | a",
+            "a/2.mp3 | Del The Funky | A | 2000 | b",
+            "b/1.mp3 | Del the Funky | B | 2001 | c",
+        ];
+        let gaps = gaps(&library(&songs), &HashSet::new(), &Looked::default());
+        let gap = gaps.into_iter().find(|gap| gap.kind == Kind::Spellings).unwrap();
+        let (best, other) = (gap.suggestion.clone().unwrap(), gap.alternatives[0].clone());
+        let taken = gap.changes_with(&other);
+        let spelled_best = if best == "Del The Funky" { 2 } else { 1 };
+        assert_eq!(taken.len(), spelled_best);
+        assert!(taken.iter().all(|change| change.before.as_deref() == Some(best.as_str())));
+        assert_eq!(gap.changes_with(&best), gap.changes);
+    }
+
+    #[test]
+    fn what_was_fixed_reads_what_of_which() {
+        let songs = ["Album (1993)/a.mp3 | A | Album | | a"];
+        let library = library(&songs);
+        let gap = gaps(&library, &HashSet::new(), &Looked::default()).remove(0);
+        assert_eq!(gap.about(&library, None), "Year of Album");
     }
 }

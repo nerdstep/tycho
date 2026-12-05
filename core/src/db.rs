@@ -9,7 +9,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use rusqlite::{Connection, Row, params};
+use rusqlite::{Connection, Row, TransactionBehavior, params};
 
 use crate::{
     names::{self, Words},
@@ -263,6 +263,26 @@ impl Db {
                  COMMIT;",
             )?;
         }
+        if version < 4 {
+            conn.execute_batch(
+                "BEGIN IMMEDIATE;
+                 -- What a fix is about reads what of which, the same way for every kind.
+                 UPDATE fixes SET about = 'Year of ' || substr(about, 1, length(about) - 10)
+                     WHERE about LIKE '%: the year';
+                 UPDATE fixes SET about = 'Artist of ' || substr(about, 1, length(about) - 12)
+                     WHERE about LIKE '%: the artist';
+                 UPDATE fixes SET about = 'Genre of ' || substr(about, 1, length(about) - 11)
+                     WHERE about LIKE '%: the genre';
+                 UPDATE fixes SET about = 'Titles of ' || substr(about, 1, length(about) - 8)
+                     WHERE about LIKE '%: titles';
+                 UPDATE fixes SET about = 'Track numbers of ' || substr(about, 1, length(about) - 15)
+                     WHERE about LIKE '%: track numbers';
+                 UPDATE fixes SET about = 'Spelling of ' || substr(about, 9)
+                     WHERE about LIKE 'Spelled %';
+                 PRAGMA user_version = 4;
+                 COMMIT;",
+            )?;
+        }
         Ok(Self(conn))
     }
 
@@ -291,7 +311,7 @@ impl Db {
         found: &[Found],
         missing: &[PathBuf],
     ) -> Result<()> {
-        let tx = self.0.transaction()?;
+        let tx = self.0.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute("INSERT OR IGNORE INTO folders VALUES (?1)", [text(folder)?])?;
         for file in found {
             let track: i64 = tx.query_row(
@@ -354,7 +374,7 @@ impl Db {
         for other in self.folders()?.iter().filter(|other| *other != folder) {
             files.retain(|path, _| !path.starts_with(other));
         }
-        let tx = self.0.transaction()?;
+        let tx = self.0.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute("DELETE FROM folders WHERE path = ?1", [text(folder)?])?;
         for path in files.keys() {
             tx.execute(
@@ -447,7 +467,7 @@ impl Db {
     /// same tag is replaced.
     pub fn fix(&mut self, changes: &[Change], source: &str, about: &str) -> Result<i64> {
         let at = now();
-        let tx = self.0.transaction()?;
+        let tx = self.0.transaction_with_behavior(TransactionBehavior::Immediate)?;
         for change in changes {
             let path = text(&change.path)?;
             let column = change.field.name();
@@ -496,7 +516,7 @@ impl Db {
 
     fn each(&mut self, ids: &[i64], sql: &str) -> Result<()> {
         let at = now();
-        let tx = self.0.transaction()?;
+        let tx = self.0.transaction_with_behavior(TransactionBehavior::Immediate)?;
         for id in ids {
             tx.execute(sql, params![id, at])?;
         }

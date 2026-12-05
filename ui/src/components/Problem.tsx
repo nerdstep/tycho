@@ -1,11 +1,11 @@
-import { FolderOpen, X } from 'lucide-react'
+import { FolderOpen, TriangleAlert, X } from 'lucide-react'
 import { useEffect } from 'react'
 
 import { api, type Failed } from '@/api'
+import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { count } from '@/lib/format'
 import { useRun } from '@/lib/state'
-import { cn } from '@/lib/utils'
 
 import { IconButton } from './IconButton'
 
@@ -23,12 +23,17 @@ export function Problem({
   className?: string
 }) {
   return (
-    <div role="alert" className={cn('flex items-start gap-2 text-warning', className)}>
-      <div className="min-w-0 flex-1 py-1">
-        <p className="break-words select-text">{text}</p>
-        {file && <ShowFile path={file} className="mt-1.5 text-foreground" />}
-      </div>
-      <IconButton icon={X} label="Got it" size="icon-sm" onClick={onSeen} />
+    <div className={className}>
+      <Alert variant="warning" className="max-w-2xl py-2.5 pl-3 text-[15px]">
+        <TriangleAlert />
+        <AlertDescription className="text-[15px] break-words text-pretty select-text">
+          {text}
+          {file && <ShowFile path={file} className="mt-1.5" />}
+        </AlertDescription>
+        <AlertAction className="top-1.5 right-1.5">
+          <IconButton icon={X} label="Got it" size="icon-sm" onClick={onSeen} />
+        </AlertAction>
+      </Alert>
     </div>
   )
 }
