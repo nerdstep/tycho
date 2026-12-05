@@ -138,7 +138,7 @@ The whole library on one round chart, like a planisphere. A button next to the s
 
 - **Every track is a star,** and copies share one. Uncharted ones are faint dust, in two shades so it isn't flat. Charted ones glow as bright as they are, and those heard in about the last week shine with four points.
 - **Out from the middle is time:** a ring per decade, from the oldest year most of the music is from (the earliest 2% are pulled in) to the newest at the rim. Albums without a year are inside the hub.
-- **Around it are regions,** one per family of genres, in an order where neighbors sound alike: rock, punk, metal, electronic, hip hop, reggae, pop & soul, roots, classical, soundtrack and other. Genre tags are sorted into them by parts of their names (`core/src/region.rs`). A region is wider for more tracks, but less than in proportion, and never narrower than 6°. A gap at the top holds the years.
+- **Around it are regions,** one per family of genres, in an order where neighbors sound alike: rock, punk, metal, electronic, hip hop, reggae, pop & soul, roots, classical, soundtrack and other. Genre tags are sorted into them by parts of their names (`core/src/region.rs`). A region is wider for more tracks, but less than in proportion, and never narrower than 6Â°. A gap at the top holds the years.
 - **Inside a region, artists are in alphabetical order,** so an artist's albums line up from the middle outward. A compilation gets a place of its own.
 - **Each album is a constellation,** the same one its tile shows without a cover. Constellations open up when zoomed in.
 - **The rim** has a tick for each artist, lit if anything by them is charted, and an arc per region showing how much of it is charted, with the count.
@@ -146,7 +146,17 @@ The whole library on one round chart, like a planisphere. A button next to the s
 - **Moving around:** the wheel zooms toward the mouse, dragging moves, and double-clicking zooms in. Arrow keys, plus, minus and 0 do the same. Names of albums appear when zoomed in, the brightest first, as many as fit.
 - **Clicking a star** picks its album: a card shows how much of it is charted, with buttons to play it or see its tracks.
 - **It opens with a sweep** around the dial, once per window, unless the system asks for less motion.
-- **Cost:** it's drawn on two canvases. The sky is drawn again only when it changes or moves, and the front one 20 times a second while the signal or a playing star is in it. That's about 2 to 3% of one core, and nothing while the window is closed, hidden, or showing albums.
+- **Cost:** the stars are drawn by the graphics card with WebGL (`ui/src/lib/skyGl.ts`), all in one go. Lines and text are drawn on canvases behind and in front of them, and the mouse finds stars with the same math, worked out only when it moves. The sky is drawn again only when it changes or moves, and the front 20 times a second while the signal or a playing star is in it. That's about 2% of one core, and nothing while the window is closed, hidden, or showing albums.
+
+#### The galaxy
+
+A button next to the zoom buttons, or T, leans the chart back into a galaxy. The flat chart is what it looks like from straight above.
+
+- **Regions wind into spiral arms** as it leans back, and unwind as it comes back flat. Their names are at the ends of the arms, and the rim fades away.
+- **How far a star is from the middle of the disc is how forgotten it is.** Stars heard lately lie in the bright middle. Uncharted and long-faded ones drift out into the haze above and below it, which is thickest around the core, where the oldest music is. Where exactly each one is in the haze is only for looks.
+- **Right-dragging,** or dragging with Shift, turns it and leans it further, as far as seeing it edge-on.
+- **Left alone for 4 seconds, it drifts round,** about once in two and a half minutes, 30 times a second. That's about 4% of one core.
+- **For now, a "Pretend history" button** makes up a year of listening on screen, without saving it, to judge what it looks like with many charted stars. It goes before Tycho is public.
 
 ### The panel
 
@@ -198,3 +208,4 @@ Done when it's the player used every day.
 
 - How fast should a star fade? Start with a guess, and change it once there's some history.
 - Should the star field show the map by sound from milestone 3 as another layout, or replace the regions?
+- Should the galaxy be what the star field opens with?

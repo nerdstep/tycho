@@ -1,15 +1,20 @@
 import { HUB, REGIONS, type Chart, type Star } from './sky'
-import { brightness } from './stars'
+import { brightness, random } from './stars'
 import type { Sky } from './state'
 
-// Draws the star field on two canvases: one with the sky, drawn again only when it changes or
-// moves, and one in front with what moves on its own, like the star that's playing.
+// Draws the star field, except the stars themselves, which skyGl.ts draws. From the back: the
+// face of the chart, the stars, names and the rim, and in front what moves on its own, like the
+// star that's playing. All but the last are drawn again only when something changes or moves.
 
 export interface View {
   zoom: number
   /** The point of the chart in the middle of the canvas. */
   x: number
   y: number
+  /** How far the dial leans back, from 0 for looking straight down. */
+  tilt: number
+  /** How far it's turned, clockwise. */
+  turn: number
 }
 
 export interface Frame {
@@ -21,9 +26,27 @@ export interface Frame {
   /** Pixels per unit of the chart. */
   scale: number
   view: View
+  /** Whether it's looked at straight down, the right way up. */
+  flat: boolean
+  /** How much it's a galaxy, from 0 for the flat chart to 1. */
+  lift: number
+  sinTilt: number
+  cosTilt: number
+  sinTurn: number
+  cosTurn: number
 }
 
 export const MOST_ZOOM = 24
+/** As far as the dial leans back. */
+export const MOST_TILT = 1.5
+/** The tilt of the galaxy button, at which it's all galaxy. */
+export const GALAXY = 1.05
+/** How far the regions wind into arms at the rim, in radians. */
+export const TWIST = 2.6
+/** How far the halo reaches above and below the middle of the disc, at the rim. */
+export const HALO = 0.5
+/** How far the eye is from the middle, for perspective. */
+export const EYE = 3.2
 /** Room around the rim for the names of regions. */
 const MARGIN = 1.25
 /** Left free at the bottom for the legend, if there's room. */
@@ -31,19 +54,115 @@ const LEGEND = 40
 
 export function frameOf(w: number, h: number, view: View): Frame {
   const high = h > 420 ? h - LEGEND : h
-  const scale = (Math.min(w, high) / 2 / MARGIN) * view.zoom
-  return { w, h, view, scale, cx: w / 2, cy: high / 2 }
+  // A tilted dial is lower than it's wide, so it can be bigger.
+  const tall = Math.min(high * 1.8, high / (0.15 + 0.85 * Math.cos(view.tilt)))
+  const scale = (Math.min(w, tall) / 2 / MARGIN) * view.zoom
+  const flat = view.tilt < 0.001 && Math.abs(view.turn) < 0.001
+  return {
+    w,
+    h,
+    view,
+    scale,
+    cx: w / 2,
+    cy: high / 2,
+    flat,
+    lift: Math.min(1, view.tilt / GALAXY),
+    sinTilt: Math.sin(view.tilt),
+    cosTilt: Math.cos(view.tilt),
+    sinTurn: Math.sin(view.turn),
+    cosTurn: Math.cos(view.turn),
+  }
 }
 
-export const toScreen = (f: Frame, x: number, y: number) => ({
-  x: f.cx + (x - f.view.x) * f.scale,
-  y: f.cy + (y - f.view.y) * f.scale,
-})
+/** Where a point of the chart is in the galaxy: farther out, it's wound further round into an arm. */
+export function twist(f: Frame, x: number, y: number) {
+  if (f.lift === 0) return [x, y]
+  const turn = TWIST * f.lift * Math.hypot(x, y)
+  const [cos, sin] = [Math.cos(turn), Math.sin(turn)]
+  return [x * cos - y * sin, x * sin + y * cos]
+}
 
-export const toChart = (f: Frame, x: number, y: number) => ({
-  x: f.view.x + (x - f.cx) / f.scale,
-  y: f.view.y + (y - f.cy) / f.scale,
-})
+/** Where a point of the chart, `z` above it, is on screen, and how much nearer than the middle. */
+export function project(f: Frame, x: number, y: number, z = 0) {
+  const [tx, ty] = twist(f, x, y)
+  const [dx, dy] = [tx - f.view.x, ty - f.view.y]
+  const rx = dx * f.cosTurn - dy * f.sinTurn
+  const ry = dx * f.sinTurn + dy * f.cosTurn
+  const far = -ry * f.sinTilt - z * f.cosTilt
+  const near = EYE / Math.max(0.3, EYE + far)
+  return {
+    x: f.cx + rx * f.scale * near,
+    y: f.cy + (ry * f.cosTilt - z * f.sinTilt) * f.scale * near,
+    near,
+  }
+}
+
+export const toScreen = (f: Frame, x: number, y: number) => project(f, x, y)
+
+/** The point of the galaxy's middle plane under a point on screen, as wound into arms. */
+export function toChart(f: Frame, x: number, y: number) {
+  const [u, v] = [(x - f.cx) / f.scale, (y - f.cy) / f.scale]
+  const ry = (v * EYE) / (EYE * f.cosTilt + v * f.sinTilt)
+  const rx = u / (EYE / (EYE - ry * f.sinTilt))
+  return {
+    x: f.view.x + rx * f.cosTurn + ry * f.sinTurn,
+    y: f.view.y - rx * f.sinTurn + ry * f.cosTurn,
+  }
+}
+
+/** Where each star is in the halo, from -1 to 1, mostly near 0. The same every time. */
+const scatters = new WeakMap<Chart, Float32Array>()
+export function scatterOf(chart: Chart) {
+  let found = scatters.get(chart)
+  if (!found) {
+    found = new Float32Array(chart.stars.length)
+    for (const [i, star] of chart.stars.entries()) {
+      const next = random(star.track * 31 + 7)
+      found[i] = (next() + next() + next() - 1.5) / 1.5
+    }
+    scatters.set(chart, found)
+  }
+  return found
+}
+
+/**
+ * How far a star is above or below the middle of the galaxy. Stars heard lately lie in the bright
+ * middle, and the uncharted and long-faded drift out into the halo. The halo is thickest at the
+ * core, where the oldest music is.
+ */
+export function heightOf(f: Frame, chart: Chart, i: number, bright: number | null) {
+  if (f.lift === 0) return 0
+  const star = chart.stars[i]
+  const thick = HALO * (0.45 + 1.4 * Math.exp(-((Math.hypot(star.x, star.y) / 0.3) ** 2)))
+  const away = bright === null ? 1 : 0.05 + 0.75 * ((1 - bright) / 0.65)
+  return f.lift * scatterOf(chart)[i] * thick * away
+}
+
+/** A circle around the middle of the chart, at `radius`, from one angle to another. */
+function circle(
+  ctx: CanvasRenderingContext2D,
+  f: Frame,
+  radius: number,
+  from = 0,
+  to = 2 * Math.PI,
+) {
+  if (f.flat) {
+    const middle = toScreen(f, 0, 0)
+    ctx.arc(middle.x, middle.y, radius * f.scale, from - Math.PI / 2, to - Math.PI / 2)
+    return
+  }
+  const steps = Math.max(8, Math.ceil(((to - from) / (2 * Math.PI)) * 144))
+  for (let i = 0; i <= steps; i++) {
+    const angle = from + ((to - from) * i) / steps
+    const p = project(f, Math.sin(angle) * radius, -Math.cos(angle) * radius)
+    if (i === 0) ctx.moveTo(p.x, p.y)
+    else ctx.lineTo(p.x, p.y)
+  }
+}
+
+/** A point at an angle and radius, on screen. */
+const polar = (f: Frame, angle: number, radius: number, z = 0) =>
+  project(f, Math.sin(angle) * radius, -Math.cos(angle) * radius, z)
 
 /** The palette, from styles.css. */
 export interface Colors {
@@ -93,22 +212,25 @@ export function mix(a: string, b: string, share: number, alpha = 1) {
 export const fade = (color: string, alpha: number) => mix(color, color, 1, alpha)
 
 /** Constellations open up when zoomed in, so their stars can be told apart. */
-const spread = (f: Frame) => 1 + 0.6 * Math.log2(f.view.zoom)
+export const SPREAD = (f: Frame) => 1 + 0.6 * Math.log2(f.view.zoom)
+/** How wide a charted star's light is, as a part of its size and more for brighter ones. */
+export const GLOW = [3.2, 3.8] as const
 
-/** Where a star is on screen. */
-export function starAt(f: Frame, chart: Chart, i: number) {
+/** Where a star is on screen, `z` above the chart. */
+export function starAt(f: Frame, chart: Chart, i: number, z = 0) {
   const star = chart.stars[i]
   const placed = chart.albums[star.album]
-  const open = spread(f)
-  return toScreen(f, placed.x + (star.x - placed.x) * open, placed.y + (star.y - placed.y) * open)
+  const open = SPREAD(f)
+  const [x, y] = [placed.x + (star.x - placed.x) * open, placed.y + (star.y - placed.y) * open]
+  return project(f, x, y, z)
 }
 
 /** How far an album's stars go from its middle, on screen. */
 export const reachOf = (f: Frame, chart: Chart, album: number) =>
-  chart.albums[album].radius * f.scale * spread(f)
+  chart.albums[album].radius * f.scale * SPREAD(f)
 
 /** Stars get a little bigger when zoomed in, but not as much as the space between them. */
-const grow = (f: Frame) => Math.min(3.2, f.view.zoom ** 0.5)
+export const grow = (f: Frame) => Math.min(3.2, f.view.zoom ** 0.5)
 
 /** How big a star's middle is, in pixels. `bright` is null for an uncharted one. */
 export const coreOf = (f: Frame, star: Star, bright: number | null) =>
@@ -145,34 +267,50 @@ function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number
   ctx.fillText(text, x, y)
 }
 
-/** Text along a circle, centered on `angle`. It's turned around on the lower half to be read. */
+/**
+ * Text along the circle at `radius`, centered on `angle`. It's turned around where it would be
+ * upside down. Returns whether it was, as the lines above and below then swap.
+ */
 function curved(
   ctx: CanvasRenderingContext2D,
+  f: Frame,
   text: string,
-  middle: { x: number; y: number },
   radius: number,
   angle: number,
 ) {
-  const flip = angle > Math.PI / 2 && angle < (3 * Math.PI) / 2
+  const tangent = (at: number) => {
+    const [a, b] = [polar(f, at - 0.002, radius), polar(f, at + 0.002, radius)]
+    return { dx: b.x - a.x, dy: b.y - a.y, near: (a.near + b.near) / 2 }
+  }
+  const middle = tangent(angle)
+  const flip = middle.dx < 0
   const way = flip ? -1 : 1
   const chars = text.split('')
   const widths = chars.map((char) => ctx.measureText(char).width)
-  let along = angle - (way * widths.reduce((sum, w) => sum + w, 0)) / radius / 2
+  const pixels = radius * f.scale * middle.near
+  let along = angle - (way * widths.reduce((sum, w) => sum + w, 0)) / pixels / 2
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   for (const [i, char] of chars.entries()) {
-    const turn = along + (way * widths[i]) / radius / 2
+    const turn = along + (way * widths[i]) / pixels / 2
+    const at = polar(f, turn, radius)
+    const { dx, dy } = tangent(turn)
     ctx.save()
-    ctx.translate(middle.x + Math.sin(turn) * radius, middle.y - Math.cos(turn) * radius)
-    ctx.rotate(turn + (flip ? Math.PI : 0))
+    ctx.translate(at.x, at.y)
+    ctx.rotate(Math.atan2(dy, dx) + (flip ? Math.PI : 0))
     ctx.fillText(char, 0, 0)
     ctx.restore()
-    along += (way * widths[i]) / radius
+    along += (way * widths[i]) / pixels
   }
   ctx.textBaseline = 'alphabetic'
+  return flip
 }
 
-const isUpper = (angle: number) => !(angle > Math.PI / 2 && angle < (3 * Math.PI) / 2)
+/** Whether text along the circle at this angle would be turned around. */
+function flipsAt(f: Frame, angle: number, radius: number) {
+  const [a, b] = [polar(f, angle - 0.002, radius), polar(f, angle + 0.002, radius)]
+  return b.x - a.x < 0
+}
 
 export interface Scene {
   chart: Chart
@@ -183,149 +321,114 @@ export interface Scene {
 }
 
 /**
- * The sky itself. `reveal` from 0 to 1 says how much of the circle the opening sweep has
- * uncovered. Where each star ends up on screen goes into `places`, or NaN if it's outside.
+ * What's behind the stars, which skyGl.ts draws: the face of the chart, its rings and the lines
+ * between regions, or the light of a galaxy's core. `reveal` from 0 to 1 says how much of the
+ * circle the opening sweep has uncovered.
  */
-export function paintBase(
-  ctx: CanvasRenderingContext2D,
-  f: Frame,
-  scene: Scene,
-  reveal: number,
-  places: Float32Array,
-) {
-  const { chart, sky, c } = scene
+export function paintBack(ctx: CanvasRenderingContext2D, f: Frame, scene: Scene, reveal: number) {
+  const { chart, c } = scene
   const { w, h, scale } = f
   ctx.clearRect(0, 0, w, h)
   const middle = toScreen(f, 0, 0)
-  const rim = scale
 
   // The face of the chart, a little lighter than the night around it.
-  const face = ctx.createRadialGradient(middle.x, middle.y, 0, middle.x, middle.y, rim)
+  const face = ctx.createRadialGradient(middle.x, middle.y, 0, middle.x, middle.y, scale)
   face.addColorStop(0, mix(c.input, c.background, 0.42))
   face.addColorStop(0.7, mix(c.input, c.background, 0.16))
   face.addColorStop(1, mix(c.input, c.background, 0.1))
   ctx.fillStyle = face
+  // A galaxy floats in the dark, without the face of the chart.
+  ctx.globalAlpha = 1 - 0.9 * f.lift
   ctx.beginPath()
-  ctx.arc(middle.x, middle.y, rim, 0, 2 * Math.PI)
+  circle(ctx, f, 1)
   ctx.fill()
-  const behind = mix(c.input, c.background, 0.2)
-  const shown = Math.min(1, reveal * 1.6)
-  ctx.globalAlpha = shown
+  ctx.globalAlpha = 1
+  if (f.lift > 0) {
+    // The light of the core.
+    const core = ctx.createRadialGradient(middle.x, middle.y, 0, middle.x, middle.y, 0.5 * scale)
+    core.addColorStop(0, fade(c.star, 0.2 * f.lift))
+    core.addColorStop(0.25, fade(c.data, 0.08 * f.lift))
+    core.addColorStop(1, fade(c.data, 0))
+    ctx.fillStyle = core
+    ctx.fillRect(middle.x - scale, middle.y - scale, 2 * scale, 2 * scale)
+  }
+  ctx.globalAlpha = Math.min(1, reveal * 1.6) * (1 - 0.55 * f.lift)
 
   // A ring for each decade, and one around the albums without a year.
   ctx.lineWidth = 1
   for (const ring of chart.rings) {
     ctx.strokeStyle = fade(c.data, ring.year % 50 === 0 ? 0.16 : 0.09)
     ctx.beginPath()
-    ctx.arc(middle.x, middle.y, ring.radius * scale, 0, 2 * Math.PI)
+    circle(ctx, f, ring.radius)
     ctx.stroke()
   }
   ctx.setLineDash([2, 4])
   ctx.strokeStyle = fade(c.data, 0.14)
   ctx.beginPath()
-  ctx.arc(middle.x, middle.y, HUB * scale, 0, 2 * Math.PI)
+  circle(ctx, f, HUB)
   ctx.stroke()
   ctx.setLineDash([])
 
   // Between the regions.
-  const spoke = (angle: number, from: number, alpha: number) => {
+  const spoke = (angle: number, alpha: number) => {
     ctx.strokeStyle = fade(c.muted, alpha)
     ctx.beginPath()
-    ctx.moveTo(middle.x + Math.sin(angle) * from * scale, middle.y - Math.cos(angle) * from * scale)
-    ctx.lineTo(middle.x + Math.sin(angle) * rim, middle.y - Math.cos(angle) * rim)
+    // Straight on the chart, and curved along the arms of the galaxy.
+    const steps = f.flat ? 1 : 24
+    for (let k = 0; k <= steps; k++) {
+      const at = polar(f, angle, HUB + ((1 - HUB) * k) / steps)
+      if (k === 0) ctx.moveTo(at.x, at.y)
+      else ctx.lineTo(at.x, at.y)
+    }
     ctx.stroke()
   }
   for (const [i, wedge] of chart.wedges.entries()) {
-    if (i > 0) spoke((wedge.from + chart.wedges[i - 1].to) / 2, HUB, 0.07)
+    if (i > 0) spoke((wedge.from + chart.wedges[i - 1].to) / 2, 0.07)
   }
   const first = chart.wedges[0]
   const last = chart.wedges.at(-1)
   if (first && last) {
-    spoke(first.from, HUB, 0.14)
-    spoke(last.to, HUB, 0.14)
+    spoke(first.from, 0.14)
+    spoke(last.to, 0.14)
   }
   ctx.globalAlpha = 1
+}
 
-  // The stars, uncovered by the sweep while it lasts.
-  ctx.save()
-  if (reveal < 1) {
-    ctx.beginPath()
-    ctx.moveTo(middle.x, middle.y)
-    ctx.arc(middle.x, middle.y, rim * 2, -Math.PI / 2, -Math.PI / 2 + reveal * 2 * Math.PI)
-    ctx.closePath()
-    ctx.clip()
-  }
-  const lit: [number, number][] = []
-  // Uncharted stars in two shades, so the dust isn't flat.
-  const dust = [new Path2D(), new Path2D()]
+/** Where each star is on screen, for the mouse, or NaN if it's off it. */
+export function placeStars(f: Frame, { chart, sky }: Scene, places: Float32Array) {
   for (const [i, star] of chart.stars.entries()) {
-    const at = starAt(f, chart, i)
-    if (at.x < -40 || at.y < -40 || at.x > w + 40 || at.y > h + 40) {
-      places[2 * i] = Number.NaN
-      continue
-    }
-    places[2 * i] = at.x
-    places[2 * i + 1] = at.y
     const heardAt = sky.heard.get(star.track)
-    if (heardAt !== undefined) {
-      lit.push([i, brightness(heardAt, sky.now)])
-      continue
-    }
-    const r = coreOf(f, star, null)
-    const shade = dust[(star.track * 2654435761) % 7 < 2 ? 1 : 0]
-    shade.moveTo(at.x + r, at.y)
-    shade.arc(at.x, at.y, r, 0, 2 * Math.PI)
+    const bright = heardAt === undefined ? null : brightness(heardAt, sky.now)
+    const at = starAt(f, chart, i, heightOf(f, chart, i, bright))
+    const off = at.x < -40 || at.y < -40 || at.x > f.w + 40 || at.y > f.h + 40
+    places[2 * i] = off ? Number.NaN : at.x
+    places[2 * i + 1] = at.y
   }
-  ctx.fillStyle = fade(c.uncharted, 0.5)
-  ctx.fill(dust[0])
-  ctx.fillStyle = mix(c.foreground, c.uncharted, 0.3, 0.85)
-  ctx.fill(dust[1])
+}
 
-  // Charted stars, the brightest last. Their light adds up where they're close.
-  lit.sort((a, b) => a[1] - b[1])
-  const light = glow(c)
-  ctx.globalCompositeOperation = 'lighter'
-  for (const [i, bright] of lit) {
-    const r = coreOf(f, chart.stars[i], bright)
-    const size = r * (5 + 5 * bright)
-    ctx.globalAlpha = 0.18 + 0.55 * bright
-    ctx.drawImage(light, places[2 * i] - size / 2, places[2 * i + 1] - size / 2, size, size)
-  }
-  ctx.globalAlpha = 1
-  ctx.globalCompositeOperation = 'source-over'
-  for (const [i, bright] of lit) {
-    const [x, y] = [places[2 * i], places[2 * i + 1]]
-    const r = coreOf(f, chart.stars[i], bright)
-    ctx.fillStyle = mix(c.star, c.starFaded, bright)
-    ctx.beginPath()
-    ctx.arc(x, y, r, 0, 2 * Math.PI)
-    ctx.fill()
-    // Those heard in the last week or so shine with four points.
-    if (bright > 0.78) {
-      const reach = r * (2.5 + 14 * (bright - 0.78))
-      ctx.strokeStyle = fade(c.star, Math.min(0.85, (bright - 0.78) * 4))
-      ctx.lineWidth = Math.max(0.6, r * 0.28)
-      ctx.beginPath()
-      ctx.moveTo(x - reach, y)
-      ctx.lineTo(x + reach, y)
-      ctx.moveTo(x, y - reach)
-      ctx.lineTo(x, y + reach)
-      ctx.stroke()
-    }
-  }
-  ctx.restore()
+/** What's in front of the stars: the names of albums, the rim and the years. */
+export function paintFront(ctx: CanvasRenderingContext2D, f: Frame, scene: Scene, reveal: number) {
+  const { chart, sky, c } = scene
+  const { w, h, scale } = f
+  ctx.clearRect(0, 0, w, h)
+  /** Pixels past the rim, in units of the chart. */
+  const past = (pixels: number) => 1 + pixels / scale
+  const behind = mix(c.input, c.background, 0.2 * (1 - f.lift))
+  const shown = Math.min(1, reveal * 1.6) * (1 - 0.55 * f.lift)
 
   // The names of albums, once there's room for them.
   if (f.view.zoom >= 2.2 && reveal >= 1) albumNames(ctx, f, scene, behind)
 
-  // The rim: a tick for each artist, and how much of each region is charted.
-  ctx.globalAlpha = shown
+  // The rim: a tick for each artist, and how much of each region is charted. A galaxy has no
+  // rim, so it fades away there, leaving the names of the regions at the ends of their arms.
+  const rimmed = Math.min(1, reveal * 1.6) * (1 - f.lift)
+  ctx.globalAlpha = rimmed
   ctx.strokeStyle = c.border
   ctx.lineWidth = 1
   ctx.beginPath()
-  ctx.arc(middle.x, middle.y, rim, 0, 2 * Math.PI)
+  circle(ctx, f, 1)
   ctx.stroke()
-  for (const wedge of chart.wedges) {
+  for (const wedge of rimmed > 0.01 ? chart.wedges : []) {
     for (const artist of wedge.artists) {
       let most = -1
       for (const track of artist.tracks) {
@@ -333,35 +436,44 @@ export function paintBase(
         if (heardAt !== undefined) most = Math.max(most, brightness(heardAt, sky.now))
       }
       const long = Math.min(11, 2.5 + 2.2 * Math.log2(1 + artist.tracks.length))
-      const [sin, cos] = [Math.sin(artist.angle), Math.cos(artist.angle)]
+      const [from, to] = [polar(f, artist.angle, past(2)), polar(f, artist.angle, past(2 + long))]
       ctx.strokeStyle = most < 0 ? c.input : mix(c.star, c.starFaded, most)
       ctx.beginPath()
-      ctx.moveTo(middle.x + sin * (rim + 2), middle.y - cos * (rim + 2))
-      ctx.lineTo(middle.x + sin * (rim + 2 + long), middle.y - cos * (rim + 2 + long))
+      ctx.moveTo(from.x, from.y)
+      ctx.lineTo(to.x, to.y)
       ctx.stroke()
     }
   }
 
-  const band = rim + 19
+  const band = 19
   ctx.lineWidth = 2
   for (const wedge of chart.wedges) {
     const charted = wedge.tracks.filter((track) => sky.heard.has(track)).length
-    const start = wedge.from - Math.PI / 2
+    const angle = (wedge.from + wedge.to) / 2
+    if (f.lift > 0.5) {
+      ctx.globalAlpha = Math.min(1, (f.lift - 0.5) * 2) * 0.9
+      ctx.font = `600 10.5px ${HEADING}`
+      ctx.letterSpacing = '2px'
+      ctx.fillStyle = c.muted
+      ctx.textAlign = 'center'
+      const at = polar(f, angle, 1.06)
+      ctx.fillText(REGIONS[wedge.region].toUpperCase(), at.x, at.y)
+      continue
+    }
+    ctx.globalAlpha = rimmed * (1 - 2 * f.lift)
     ctx.strokeStyle = c.dataTrack
     ctx.beginPath()
-    ctx.arc(middle.x, middle.y, band, start, wedge.to - Math.PI / 2)
+    circle(ctx, f, past(band), wedge.from, wedge.to)
     ctx.stroke()
     if (charted > 0) {
       const share = Math.max(0.004, charted / wedge.tracks.length)
       ctx.strokeStyle = c.data
       ctx.beginPath()
-      ctx.arc(middle.x, middle.y, band, start, start + share * (wedge.to - wedge.from))
+      circle(ctx, f, past(band), wedge.from, wedge.from + share * (wedge.to - wedge.from))
       ctx.stroke()
     }
 
-    const angle = (wedge.from + wedge.to) / 2
-    const room = (wedge.to - wedge.from) * band
-    const upper = isUpper(angle)
+    const room = (wedge.to - wedge.from) * (scale + band) * polar(f, angle, 1).near
     ctx.font = `600 11px ${HEADING}`
     ctx.letterSpacing = '2px'
     const name = REGIONS[wedge.region].toUpperCase()
@@ -370,13 +482,11 @@ export function paintBase(
       // A narrow region's name goes outward instead, along its middle.
       ctx.font = `600 10px ${HEADING}`
       ctx.letterSpacing = '1px'
-      const left = angle > Math.PI
+      const [at, out] = [polar(f, angle, past(band + 8)), polar(f, angle, past(band + 30))]
+      const left = out.x < at.x
       ctx.save()
-      ctx.translate(
-        middle.x + Math.sin(angle) * (band + 8),
-        middle.y - Math.cos(angle) * (band + 8),
-      )
-      ctx.rotate(angle + (left ? Math.PI / 2 : -Math.PI / 2))
+      ctx.translate(at.x, at.y)
+      ctx.rotate(Math.atan2(out.y - at.y, out.x - at.x) + (left ? Math.PI : 0))
       ctx.textAlign = left ? 'right' : 'left'
       ctx.textBaseline = 'middle'
       ctx.fillText(name, 0, 0)
@@ -384,31 +494,34 @@ export function paintBase(
       ctx.textBaseline = 'alphabetic'
       continue
     }
-    curved(ctx, name, middle, upper ? band + 27 : band + 13, angle)
+    const flip = flipsAt(f, angle, past(band + 20))
+    curved(ctx, f, name, past(flip ? band + 13 : band + 27), angle)
     ctx.font = `500 10px ${SANS}`
     ctx.letterSpacing = '0.5px'
     const measure = `${charted.toLocaleString('en-US')} of ${wedge.tracks.length.toLocaleString('en-US')}`
     if (ctx.measureText(measure).width < room + 10) {
       ctx.fillStyle = fade(c.data, 0.8)
-      curved(ctx, measure, middle, upper ? band + 13 : band + 27, angle)
+      curved(ctx, f, measure, past(flip ? band + 27 : band + 13), angle)
     }
   }
   ctx.letterSpacing = '0px'
+  ctx.globalAlpha = shown
 
   // The years, up the gap at the top.
   ctx.font = `500 10px ${SANS}`
   ctx.textAlign = 'center'
   ctx.fillStyle = fade(c.data, 0.75)
-  let above = Number.POSITIVE_INFINITY
+  let previous: { x: number; y: number } | null = null
   for (const ring of chart.rings) {
-    const y = middle.y - ring.radius * scale
-    if (above - y < 16) continue
-    above = y
-    label(ctx, String(ring.year), middle.x, y + 3.5, behind)
+    const at = polar(f, 0, ring.radius)
+    if (previous && Math.hypot(previous.x - at.x, previous.y - at.y) < 16) continue
+    previous = at
+    label(ctx, String(ring.year), at.x, at.y + 3.5, behind)
   }
-  if (HUB * scale > 26) {
+  if (HUB * scale > 26 && f.lift < 0.3) {
+    const at = polar(f, 0, HUB)
     ctx.fillStyle = fade(c.data, 0.55)
-    label(ctx, 'No year', middle.x, middle.y - HUB * scale + 13, behind)
+    label(ctx, 'No year', at.x, at.y + 13 * at.near * f.cosTilt, behind)
   }
   ctx.globalAlpha = 1
 }
@@ -423,8 +536,8 @@ function albumNames(
   const all = f.view.zoom >= 3
   const choices = chart.albums.flatMap((placed, index) => {
     if (named.includes(index)) return []
-    const at = toScreen(f, placed.x, placed.y)
-    if (at.x < 0 || at.y < 0 || at.x > f.w || at.y > f.h) return []
+    const floor = toScreen(f, placed.x, placed.y)
+    if (floor.x < -60 || floor.y < -60 || floor.x > f.w + 60 || floor.y > f.h + 60) return []
     let sum = 0
     let charted = 0
     for (let i = placed.first; i < placed.first + placed.count; i++) {
@@ -435,6 +548,15 @@ function albumNames(
     }
     if (charted === 0 && !all) return []
     const bright = sum / placed.count
+    // Beside its stars, wherever they are in the halo.
+    let height = 0
+    for (let i = placed.first; i < placed.first + placed.count; i++) {
+      const heardAt = sky.heard.get(chart.stars[i].track)
+      const each = heardAt === undefined ? null : brightness(heardAt, sky.now)
+      height += heightOf(f, chart, i, each) / placed.count
+    }
+    const at = project(f, placed.x, placed.y, height)
+    if (at.x < 0 || at.y < 0 || at.x > f.w || at.y > f.h) return []
     return [{ placed, index, at, bright, rank: bright * 100 + placed.count }]
   })
   choices.sort((a, b) => b.rank - a.rank)
@@ -511,7 +633,7 @@ export function paintOver(
     const heardAt = sky.heard.get(chart.stars[i].track)
     return heardAt === undefined ? null : brightness(heardAt, sky.now)
   }
-  const place = (i: number) => starAt(f, chart, i)
+  const place = (i: number) => starAt(f, chart, i, heightOf(f, chart, i, bright(i)))
   const lines = (album: number, color: string, width = 1) => {
     const placed = chart.albums[album]
     ctx.strokeStyle = color
@@ -597,7 +719,7 @@ export function paintOver(
   if (marks.playing !== null) {
     const star = chart.stars[marks.playing]
     const at = place(marks.playing)
-    const r = coreOf(f, star, bright(marks.playing)) + 7 + Math.sin(now / 450) * 1.2
+    const r = coreOf(f, star, bright(marks.playing)) * at.near + 7 + Math.sin(now / 450) * 1.2
     lines(star.album, fade(c.data, 0.55))
     ring(at.x, at.y, r, c.data, 1.3)
     const turn = now / 2400

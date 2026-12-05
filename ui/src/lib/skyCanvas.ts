@@ -1,24 +1,36 @@
 import {
+  MOST_TILT,
   MOST_ZOOM,
+  GALAXY,
   colors,
   frameOf,
   nearest,
-  paintBase,
+  paintBack,
+  paintFront,
   paintOver,
+  placeStars,
   toChart,
   type Colors,
+  type Frame,
   type View,
 } from './paintSky'
 import type { Chart } from './sky'
+import { StarLayer } from './skyGl'
 import type { Sky } from './state'
 
 /** How long the opening sweep takes. */
 const SWEEP_MS = 1300
 /** And the flare of a star that was just charted. */
 const FLARE_MS = 1800
+/** How long a galaxy waits after being touched before it drifts round on its own. */
+const DRIFT_AFTER_MS = 4000
+/** While it drifts, 30 times a second is smooth enough, as it moves so slowly. */
+const DRIFT_MS = 33
+/** How fast it drifts, in radians a millisecond: once round in about two and a half minutes. */
+const DRIFT = 0.00004
 /** While only something slow moves, 20 times a second is enough. */
 const SLOW_MS = 50
-const HOME: View = { zoom: 1, x: 0, y: 0 }
+const HOME: View = { zoom: 1, x: 0, y: 0, tilt: 0, turn: 0 }
 
 const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -32,8 +44,13 @@ export interface Pointed {
 
 /** Keeps the two canvases of the star field drawn, and where they look. */
 export class SkyCanvas {
-  private base: HTMLCanvasElement | null = null
+  private back: HTMLCanvasElement | null = null
+  private stars: StarLayer | null = null
+  private front: HTMLCanvasElement | null = null
   private over: HTMLCanvasElement | null = null
+  /** The last frame drawn, for finding stars under the mouse, and whether they were found for it. */
+  private drawn: Frame | null = null
+  private placed = false
   private chart: Chart | null = null
   private sky: Sky | null = null
   private c: Colors | null = null
@@ -49,10 +66,21 @@ export class SkyCanvas {
   private dirty = true
   private frame = 0
   private timer = 0
+  /** When it was last moved by someone, and last drawn. */
+  private touched = 0
+  private last = 0
 
-  /** The sky, and what's drawn in front of it. */
-  attach(base: HTMLCanvasElement | null, over: HTMLCanvasElement | null) {
-    Object.assign(this, { base, over, dirty: true })
+  /** The layers, from the back: lines, stars, names, and what moves on its own. */
+  attach(canvases: (HTMLCanvasElement | null)[], onFail: (why: string) => void) {
+    const [back, stars, front, over] = canvases
+    try {
+      this.stars = stars ? new StarLayer(stars) : null
+    } catch (e) {
+      // The rest of the window still works.
+      onFail(String(e))
+      this.stars = null
+    }
+    Object.assign(this, { back, front, over, dirty: true })
   }
 
   show(chart: Chart, sky: Sky, pointed: Pointed, hidden: boolean) {
@@ -81,19 +109,34 @@ export class SkyCanvas {
     this.kick()
   }
 
+  /** Where the stars are on screen, worked out only when someone points at one. */
+  private findStars() {
+    if (!this.placed && this.drawn && this.chart && this.sky) {
+      placeStars(
+        this.drawn,
+        { chart: this.chart, sky: this.sky, c: this.c ?? colors() },
+        this.places,
+      )
+      this.placed = true
+    }
+    return this.places
+  }
+
   /** The star at a point on screen, if any. */
   starAt(x: number, y: number) {
-    return nearest(this.places, x, y)
+    return nearest(this.findStars(), x, y)
   }
 
   /** Where a star is on screen, if it's on it. */
   placeOf(star: number) {
-    const [x, y] = [this.places[2 * star], this.places[2 * star + 1]]
+    const places = this.findStars()
+    const [x, y] = [places[2 * star], places[2 * star + 1]]
     return Number.isNaN(x) ? null : { x, y }
   }
 
   /** Zooms by `factor`, keeping the point under `at` where it is. */
   zoom(factor: number, at?: { x: number; y: number }) {
+    this.touched = performance.now()
     const { w, h } = this.size
     const point = at ?? { x: w / 2, y: h / 2 }
     const g = this.goal
@@ -108,18 +151,50 @@ export class SkyCanvas {
 
   /** Moves by pixels. With `now`, straight away, so it stays under the mouse. */
   pan(dx: number, dy: number, now = false) {
+    this.touched = performance.now()
+    const { w, h } = this.size
     const g = this.goal
-    const { scale } = frameOf(this.size.w, this.size.h, g)
-    g.x -= dx / scale
-    g.y -= dy / scale
+    // The point of the chart under the middle goes where the mouse took it, at any angle.
+    const f = frameOf(w, h, g)
+    const [from, to] = [toChart(f, f.cx, f.cy), toChart(f, f.cx + dx, f.cy + dy)]
+    g.x -= to.x - from.x
+    g.y -= to.y - from.y
     this.keepNear()
     if (now) Object.assign(this.view, g)
     this.dirty = true
     this.kick()
   }
 
+  /** Turns and tilts the dial by pixels of dragging, straight away. */
+  orbit(dx: number, dy: number) {
+    this.touched = performance.now()
+    const g = this.goal
+    g.turn += dx * 0.006
+    g.tilt = Math.min(MOST_TILT, Math.max(0, g.tilt - dy * 0.005))
+    Object.assign(this.view, g)
+    this.dirty = true
+    this.kick()
+  }
+
+  get tilted() {
+    return this.goal.tilt > 0.001
+  }
+
+  /** Leans the dial back, or brings it back flat and the right way up. */
+  tilt(on: boolean) {
+    this.touched = performance.now()
+    const g = this.goal
+    // The short way round.
+    const turns = Math.round(this.view.turn / (2 * Math.PI)) * 2 * Math.PI
+    this.view.turn -= turns
+    g.turn -= turns
+    Object.assign(g, on ? { tilt: GALAXY } : { tilt: 0, turn: 0 })
+    this.kick()
+  }
+
+  /** The whole sky in view, at the same angle. */
   home() {
-    Object.assign(this.goal, HOME)
+    Object.assign(this.goal, { ...HOME, tilt: this.goal.tilt, turn: 0 })
     this.kick()
   }
 
@@ -148,19 +223,36 @@ export class SkyCanvas {
 
   private draw = (now: number) => {
     this.frame = 0
-    const { base, over, chart, sky } = this
+    const { back, stars, front, over, chart, sky } = this
     const { w, h } = this.size
-    if (this.hidden || document.hidden || w === 0 || !base || !over || !chart || !sky) return
+    const ready = back && stars && front && over && chart && sky
+    if (this.hidden || document.hidden || w === 0 || !ready) return
     const c = (this.c ??= colors())
 
     // Eases toward where it's going.
     const [v, g] = [this.view, this.goal]
+    // A galaxy left alone drifts round.
+    const idle = now - this.touched
+    const drifting = g.tilt > 0.3 && idle > DRIFT_AFTER_MS && !calm()
+    if (drifting) {
+      const turn = Math.min(60, now - (this.last || now)) * DRIFT
+      g.turn += turn
+      v.turn += turn
+      this.dirty = true
+    }
+    this.last = now
     const isMoving =
-      Math.abs(g.zoom / v.zoom - 1) > 0.002 || Math.hypot(g.x - v.x, g.y - v.y) * v.zoom > 0.0004
+      Math.abs(g.zoom / v.zoom - 1) > 0.002 ||
+      Math.hypot(g.x - v.x, g.y - v.y) * v.zoom > 0.0004 ||
+      Math.abs(g.tilt - v.tilt) > 0.001 ||
+      Math.abs(g.turn - v.turn) > 0.001
     if (isMoving) {
       v.zoom += (g.zoom - v.zoom) * 0.28
       v.x += (g.x - v.x) * 0.28
       v.y += (g.y - v.y) * 0.28
+      // Leaning back is slower, so the stars can be seen rising.
+      v.tilt += (g.tilt - v.tilt) * 0.12
+      v.turn += (g.turn - v.turn) * 0.12
     } else {
       Object.assign(v, g)
     }
@@ -169,7 +261,7 @@ export class SkyCanvas {
     const swept = calm() ? 1 : Math.min(1, (now - this.opened) / SWEEP_MS)
     const reveal = 1 - (1 - swept) ** 3
     const dpr = window.devicePixelRatio || 1
-    for (const canvas of [base, over]) {
+    for (const canvas of [back, stars.canvas, front, over]) {
       if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
         canvas.width = Math.round(w * dpr)
         canvas.height = Math.round(h * dpr)
@@ -186,8 +278,13 @@ export class SkyCanvas {
       return ctx
     }
     if (this.dirty || isMoving || reveal < 1) {
-      const ctx = context(base)
-      if (ctx) paintBase(ctx, f, scene, reveal, this.places)
+      const [behind, inFront] = [context(back), context(front)]
+      if (behind) paintBack(behind, f, scene, reveal)
+      stars.show(chart, sky)
+      stars.draw(f, c, reveal, dpr)
+      if (inFront) paintFront(inFront, f, scene, reveal)
+      this.drawn = f
+      this.placed = false
       this.dirty = false
     }
     this.flares = this.flares.filter((flare) => now - flare.at < FLARE_MS)
@@ -196,6 +293,8 @@ export class SkyCanvas {
 
     if (isMoving || reveal < 1 || this.flares.length > 0) {
       this.kick()
+    } else if (drifting) {
+      this.timer = window.setTimeout(this.kick, DRIFT_MS)
     } else if ((playing !== null || signal !== null) && !calm()) {
       this.timer = window.setTimeout(this.kick, SLOW_MS)
     }

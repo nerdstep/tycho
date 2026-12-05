@@ -1,4 +1,4 @@
-import { LocateFixed, Minus, Play, Plus, X } from 'lucide-react'
+import { FlaskConical, LocateFixed, Minus, Orbit, Play, Plus, X } from 'lucide-react'
 import {
   memo,
   useEffect,
@@ -13,6 +13,7 @@ import { api, type Album, type Item, type Signal } from '@/api'
 import { Button } from '@/components/ui/button'
 import { smallCover } from '@/lib/covers'
 import { number } from '@/lib/format'
+import { pretend } from '@/lib/pretend'
 import { REGIONS, chart as layout } from '@/lib/sky'
 import { SkyCanvas } from '@/lib/skyCanvas'
 import { ago, albumBrightness, chartedOf } from '@/lib/stars'
@@ -55,6 +56,11 @@ export const StarField = memo(function StarField({
   const [pointed, setPointed] = useState<{ star: number; x: number; y: number } | null>(null)
   const [chosenId, setChosen] = useState<number | null>(null)
   const [moved, setMoved] = useState(false)
+  const [tilted, setTilted] = useState(false)
+  const [failed, setFailed] = useState<string | null>(null)
+  /** A prototype's made-up history, to see the field full of charted stars. */
+  const [isPretend, setPretend] = useState(false)
+  const shown = useMemo(() => (isPretend ? pretend(chart, sky) : sky), [isPretend, chart, sky])
 
   // Both can be gone once the library changes.
   const hover = pointed && pointed.star < chart.stars.length ? pointed : null
@@ -64,8 +70,8 @@ export const StarField = memo(function StarField({
 
   useEffect(() => {
     const marks = { playing, signal: signalled, hover: hover?.star ?? null, chosen }
-    canvas.show(chart, sky, marks, hidden)
-  }, [canvas, chart, sky, hidden, playing, signalled, hover?.star, chosen])
+    canvas.show(chart, shown, marks, hidden)
+  }, [canvas, chart, shown, hidden, playing, signalled, hover?.star, chosen])
 
   // A star just charted flares up.
   const before = useRef(sky.heard)
@@ -83,8 +89,10 @@ export const StarField = memo(function StarField({
     const element = box.current
     if (!element) return undefined
     canvas.attach(
-      element.querySelector('canvas[data-layer=base]'),
-      element.querySelector('canvas[data-layer=over]'),
+      ['back', 'stars', 'front', 'over'].map((layer) =>
+        element.querySelector<HTMLCanvasElement>(`canvas[data-layer=${layer}]`),
+      ),
+      setFailed,
     )
     const watch = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect
@@ -123,7 +131,12 @@ export const StarField = memo(function StarField({
     setPointed(null)
   }
 
-  const drag = useRef<{ x: number; y: number; far: number } | null>(null)
+  const drag = useRef<{ x: number; y: number; far: number; turning: boolean } | null>(null)
+  const tilt = (on: boolean) => {
+    canvas.tilt(on)
+    setTilted(on)
+    setPointed(null)
+  }
   const pick = (e: PointerEvent) => {
     const r = e.currentTarget.getBoundingClientRect()
     const star = canvas.starAt(e.clientX - r.left, e.clientY - r.top)
@@ -135,8 +148,8 @@ export const StarField = memo(function StarField({
   const hoveredAlbum = hovered ? chart.albums[hovered.album].album : null
   const chosenAlbum = chosen === null ? null : chart.albums[chosen].album
   const charted = useMemo(
-    () => chart.stars.filter((star) => sky.heard.has(star.track)).length,
-    [chart, sky],
+    () => chart.stars.filter((star) => shown.heard.has(star.track)).length,
+    [chart, shown],
   )
 
   return (
@@ -154,9 +167,12 @@ export const StarField = memo(function StarField({
           'absolute inset-0 touch-none outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset',
           !hover ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
         )}
+        onContextMenu={(e) => e.preventDefault()}
         onPointerDown={(e) => {
-          if (e.button !== 0) return
-          drag.current = { x: e.clientX, y: e.clientY, far: 0 }
+          // The right button, or the left one with Shift, turns and tilts the dial.
+          const turning = e.button === 2 || (e.button === 0 && e.shiftKey)
+          if (e.button !== 0 && !turning) return
+          drag.current = { x: e.clientX, y: e.clientY, far: 0, turning }
           e.currentTarget.setPointerCapture(e.pointerId)
         }}
         onPointerMove={(e) => {
@@ -165,6 +181,13 @@ export const StarField = memo(function StarField({
             const [dx, dy] = [e.clientX - held.x, e.clientY - held.y]
             held.far += Math.abs(dx) + Math.abs(dy)
             Object.assign(held, { x: e.clientX, y: e.clientY })
+            if (held.turning) {
+              canvas.orbit(dx, dy)
+              setTilted(canvas.tilted)
+              setPointed(null)
+              setMoved(true)
+              return
+            }
             if (held.far > 4) {
               canvas.pan(dx, dy, true)
               setPointed(null)
@@ -178,7 +201,7 @@ export const StarField = memo(function StarField({
         onPointerUp={(e) => {
           const held = drag.current
           drag.current = null
-          if (held && held.far <= 4) {
+          if (held && !held.turning && held.far <= 4) {
             const picked = pick(e)
             setChosen(picked && chart.albums[chart.stars[picked.star].album].album.id)
           }
@@ -200,6 +223,7 @@ export const StarField = memo(function StarField({
             '=': () => zoom(1.5),
             '-': () => zoom(1 / 1.5),
             '0': () => canvas.home(),
+            t: () => tilt(!tilted),
             Enter: () => chosenAlbum && onOpen(chosenAlbum.id),
           }
           const act = keys[e.key]
@@ -212,8 +236,9 @@ export const StarField = memo(function StarField({
           }
         }}
       >
-        <canvas data-layer="base" className="absolute inset-0 size-full" />
-        <canvas data-layer="over" className="absolute inset-0 size-full" />
+        {['back', 'stars', 'front', 'over'].map((layer) => (
+          <canvas key={layer} data-layer={layer} className="absolute inset-0 size-full" />
+        ))}
       </div>
 
       {hover && hovered && hoveredAlbum && (
@@ -221,7 +246,7 @@ export const StarField = memo(function StarField({
           album={hoveredAlbum}
           track={hovered.track}
           song={hovered.song}
-          sky={sky}
+          sky={shown}
           style={{
             top: Math.max(8, Math.min(size.h - 120, hover.y - 36)),
             ...(hover.x < size.w - 300 ? { left: hover.x + 18 } : { right: size.w - hover.x + 18 }),
@@ -232,17 +257,49 @@ export const StarField = memo(function StarField({
       {chosenAlbum && (
         <ChosenCard
           album={chosenAlbum}
-          sky={sky}
+          sky={shown}
           onOpen={() => onOpen(chosenAlbum.id)}
           onClose={() => setChosen(null)}
         />
       )}
 
-      <Legend charted={charted} total={chart.stars.length} hint={!moved} />
+      {failed && (
+        <p className="absolute inset-x-0 top-1/3 text-center text-warning select-text">
+          The stars couldn’t be drawn: {failed}
+        </p>
+      )}
+
+      <Legend charted={charted} total={chart.stars.length} hint={!moved} tilted={tilted} />
+
+      <div className="absolute top-3 right-3 flex items-center gap-2">
+        {isPretend && (
+          <span className="rounded-md bg-warning/15 px-2 py-1 text-xs text-warning">
+            Made-up history, only on screen
+          </span>
+        )}
+        <Button
+          variant="outline"
+          size="sm"
+          aria-pressed={isPretend}
+          className="aria-pressed:border-warning/60 aria-pressed:text-warning"
+          onClick={() => setPretend(!isPretend)}
+        >
+          <FlaskConical />
+          Pretend history
+        </Button>
+      </div>
 
       <div className="absolute right-3 bottom-3 flex flex-col rounded-lg border bg-background/80 p-0.5 backdrop-blur-sm">
         <IconButton icon={Plus} label="Zoom in" size="icon-sm" onClick={() => zoom(1.6)} />
         <IconButton icon={Minus} label="Zoom out" size="icon-sm" onClick={() => zoom(1 / 1.6)} />
+        <IconButton
+          icon={Orbit}
+          label={tilted ? 'Flat chart' : 'Galaxy'}
+          size="icon-sm"
+          aria-pressed={tilted}
+          className="aria-pressed:text-data"
+          onClick={() => tilt(!tilted)}
+        />
         <IconButton
           icon={LocateFixed}
           label="Whole sky"
@@ -368,7 +425,17 @@ function ChosenCard({
 }
 
 /** How much is charted, and what the stars mean. */
-function Legend({ charted, total, hint }: { charted: number; total: number; hint: boolean }) {
+function Legend({
+  charted,
+  total,
+  hint,
+  tilted,
+}: {
+  charted: number
+  total: number
+  hint: boolean
+  tilted: boolean
+}) {
   return (
     <div className="pointer-events-none absolute bottom-1.5 left-1.5 space-y-1.5 rounded-lg bg-background/75 px-2.5 py-2 text-xs text-muted-foreground backdrop-blur-sm">
       <p className="text-[13px] text-foreground tabular-nums">
@@ -393,7 +460,13 @@ function Legend({ charted, total, hint }: { charted: number; total: number; hint
           </svg>
           Fading
         </span>
-        {hint && <span className="max-wide:hidden">Scroll to zoom, drag to move</span>}
+        {tilted ? (
+          <span className="max-wide:hidden">
+            Heard lately shines in the middle, the forgotten drift out. Right-drag to turn
+          </span>
+        ) : (
+          hint && <span className="max-wide:hidden">Scroll to zoom, drag to move</span>
+        )}
       </div>
     </div>
   )

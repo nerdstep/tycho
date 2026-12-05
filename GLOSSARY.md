@@ -77,6 +77,10 @@ What's drawn for an album without a cover, with one star for each song.
 The view of the whole library as stars, on a round chart: the oldest music in the middle, the newest at the rim, and a region for each family of genres around it. Each album is a constellation.
 _Avoid_: Map, galaxy
 
+**Galaxy**:
+The star field leaned back into a spiral galaxy. Regions wind into arms, and stars heard lately lie in its bright middle, while uncharted and long-faded ones drift out into the haze around it.
+_Avoid_: 3D view, tilt
+
 **Region**:
 A slice of the star field for a family of genres, such as rock or electronic. An album is in the region most of its songs are in.
 _Avoid_: Sector, genre (that's a tag, of which a region has many)
