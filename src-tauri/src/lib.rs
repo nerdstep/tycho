@@ -2,6 +2,7 @@ mod covers;
 mod desktop;
 mod library;
 mod media;
+mod panel;
 mod player;
 mod signal;
 mod store;
@@ -11,7 +12,7 @@ use std::{path::PathBuf, sync::RwLock};
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, RunEvent, WindowEvent};
 use tauri_plugin_window_state::StateFlags;
-use tycho_core::{Covers, Db, Deck, Library};
+use tycho_core::{Covers, Db, Deck, Library, panel::Corner};
 
 /// What window-state remembers. Not visibility: the window only exists while it's open.
 const WINDOW_STATE: StateFlags = StateFlags::all().difference(StateFlags::VISIBLE);
@@ -23,6 +24,7 @@ pub struct Tycho {
     scans: library::Scans,
     deck: Deck,
     signal: signal::Current,
+    panel: panel::DesktopPanel,
     covers: Covers,
 }
 
@@ -32,7 +34,11 @@ impl Tycho {
     }
 
     fn save_settings(&self) {
-        let settings = Settings { volume: self.deck.state().volume };
+        let settings = Settings {
+            volume: self.deck.state().volume,
+            panel: self.panel.is_on(),
+            corner: self.panel.corner(),
+        };
         if let Err(e) = store::save(&self.folder.join(SETTINGS), &settings) {
             eprintln!("saving the settings failed: {e:#}");
         }
@@ -47,14 +53,18 @@ fn open_db(folder: &std::path::Path) -> anyhow::Result<Db> {
 const SETTINGS: &str = "settings.json";
 
 #[derive(Serialize, Deserialize)]
+#[serde(default)]
 struct Settings {
     /// From 0 to 1.
     volume: f32,
+    /// Whether it's on the desktop, and in which corner without ROCI.
+    panel: bool,
+    corner: Corner,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { volume: 0.6 }
+        Self { volume: 0.6, panel: false, corner: Corner::default() }
     }
 }
 
@@ -121,8 +131,14 @@ pub fn run() {
                 library: RwLock::new(library),
                 scans: Default::default(),
                 signal: Default::default(),
+                panel: panel::DesktopPanel::new(settings.corner),
                 deck,
             });
+            if settings.panel
+                && let Err(e) = panel::set(app.handle(), true)
+            {
+                eprintln!("showing the panel failed: {e:#}");
+            }
             desktop::setup_tray(app.handle())?;
             // There's music without it, too.
             match media::MediaKeys::new(app.handle()) {
@@ -130,6 +146,7 @@ pub fn run() {
                 Err(e) => eprintln!("media keys won't work: {e:#}"),
             }
             library::back_up(app.handle());
+            signal::watch(app.handle());
             desktop::show_main(app.handle());
             Ok(())
         })
@@ -145,6 +162,7 @@ pub fn run() {
             RunEvent::Exit => {
                 let tycho = app.state::<Tycho>();
                 tycho.save_settings();
+                tycho.panel.turn_off();
                 tycho.deck.shut_down();
             }
             _ => {}

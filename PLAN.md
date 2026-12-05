@@ -4,7 +4,7 @@ A small Windows music player for rediscovering a collection you already own. Eve
 
 Named after Tycho Station in *The Expanse*, and Tycho Brahe, the astronomer who cataloged about a thousand stars by eye.
 
-Status: 4 December 2026. Tycho is a desktop app with a window, a tray icon and media keys. It offers one forgotten album a day. It has no panel or star field yet. This replaces `tycho-plan.html`, which described a YouTube Music client.
+Status: 4 December 2026. Tycho is a desktop app with a window, a tray icon and media keys. It offers one forgotten album a day, and has a panel on the desktop that docks to ROCI's overlay. It has no star field yet. This replaces `tycho-plan.html`, which described a YouTube Music client.
 
 [GLOSSARY.md](GLOSSARY.md) has the words used here, in the code and on screen.
 
@@ -34,7 +34,7 @@ Status: 4 December 2026. Tycho is a desktop app with a window, a tray icon and m
 - A charted star never becomes uncharted again. It only fades.
 - A skip isn't a verdict. Only an explicit choice (keep, rest, retire) is.
 
-**The daily signal.** Once a day Tycho offers one forgotten album and says why: "From 2008. Uncharted. You have 3 more by them." It can be played, swapped, dismissed or ignored. It waits at the top of the window, and later in the panel, and never sends a notification.
+**The daily signal.** Once a day Tycho offers one forgotten album and says why: "From 2008. Uncharted. You have 3 more by them." It can be played, swapped, dismissed or ignored. It waits at the top of the window and in the panel, and never sends a notification.
 
 - **Which albums:** uncharted or fading ones with 4 to 60 songs and 15 minutes to 3 hours of music.
 - **Which one:** a random artist first, and then one of their albums. Otherwise those with many albums would come up all the time. An album isn't offered again for 90 days, nor its artist for the next 7 signals, unless there's nothing else.
@@ -110,12 +110,12 @@ Tycho works around them and never edits them:
 A Rust library (`core/`), a Tauri 2 app (`src-tauri/`) and a React UI (`ui/`), as in ROCI. `cli/` is a command line for trying out the core.
 
 - **Playback:** Symphonia decodes MP3, AAC, FLAC and Ogg Vorbis, and cpal plays it. Windows converts the sample rate and channels. Tracks with the same sample rate follow each other without a gap.
-- **The deck** (`core/src/deck.rs`) ties the player, what's up next and the history together. The window, the tray, the media keys and later the panel are only views of it.
+- **The deck** (`core/src/deck.rs`) ties the player, what's up next and the history together. The window, the tray, the media keys and the panel are only views of it.
 - **Covers:** from the first songs of an album, or a picture in its folder. Small ones are kept in the data folder. Those of playing songs are made each time.
 - **Unreadable files:** after someone asks for a scan, the window lists them with the reason and a way to show each in Explorer. Deleting is up to them, and Tycho looks again when they come back.
 - **Damaged files:** they play as far as they go. Where seeking fails, the file is decoded up to that point instead. Of the 5,161 playable files, 7 end well before their tags say.
 - **Window:** where music is found and played. It's created when opened and destroyed when closed, and playback carries on from the tray. The star field becomes another view in it.
-- **Panel:** a small native window on the desktop with the track, progress and controls. It's drawn directly, not a web page.
+- **Panel:** a small native window on the desktop. It's drawn directly, not a web page.
 - **Windows:** media keys and the system media controls. They need a window, and Tycho's own comes and goes, so there's a second one that's never shown.
 
 ### The window
@@ -132,11 +132,19 @@ It uses ROCI's dark palette and fonts. As there, orange means "press this" and c
 
 It has no playlists, tag editing, equalizer, skins or settings screen.
 
-### Docking to ROCI
+### The panel
 
-The panel looks for ROCI's overlay by its window class, `ROCI overlay`, matches its width and follows it. Without ROCI, it uses a corner of its own. This isn't tested yet.
+A small player on the desktop, behind all windows. It's off at first, and the tray menu turns it on.
 
-The panel starts from a copy of ROCI's overlay code. It differs in two ways: its buttons take clicks, and a hotkey brings it in front of other windows. Extract a shared crate only once both work.
+- **Docked to ROCI:** it finds ROCI's overlay by its window class, `ROCI overlay`, takes its width, and goes above it, or below it at the top of the screen. It looks every 2 seconds, so it follows. Without ROCI, it stays in the corner it was last in.
+- **Order:** ROCI's overlay keeps putting itself right above the desktop. Tycho's goes right above that, or the two would trade places forever.
+- **While playing:** the cover, title, artist, a bar with the charting mark, and previous, pause and next. Clicking the bar seeks, the mouse wheel changes the volume, and clicking the song opens the window.
+- **While nothing plays:** the daily signal, or shuffle once that was answered.
+- **Clicks don't take the keyboard away** from the window that has it.
+- **Ctrl+Alt+T** brings it in front of other windows, until the mouse has been away for 6 seconds or it's pressed again.
+- **Cost:** nothing is drawn while it's covered. Visible and playing, all of Tycho takes 0.4% of one core.
+
+It began as a copy of ROCI's overlay code (`core/src/panel/`). A shared crate is worth it once a third app wants one, or once the same fix is needed in both.
 
 ## Milestones
 
@@ -147,7 +155,7 @@ The panel starts from a copy of ROCI's overlay code. It differs in two ways: its
 - [x] Record plays
 - [x] The window, with a tray icon and media keys
 - [x] A first daily signal, at the top of the window
-- [ ] The panel, docked to ROCI
+- [x] The panel, docked to ROCI
 - [ ] Measure memory and CPU over an hour of playback. Over 20 seconds with the window closed, it was 17 MB of private memory and 0.3% of one core. WebView2 adds 270 to 360 MB while the window is open, and all of it is freed when it closes.
 
 Done when it's the player used every day.

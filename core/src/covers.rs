@@ -9,7 +9,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use image::{DynamicImage, ImageReader, codecs::jpeg::JpegEncoder, imageops::FilterType};
+use image::{DynamicImage, ImageReader, RgbImage, codecs::jpeg::JpegEncoder, imageops::FilterType};
 use lofty::{
     config::ParseOptions,
     file::TaggedFileExt,
@@ -22,6 +22,8 @@ use sha2::{Digest, Sha256};
 const SMALL: u32 = 360;
 /// And for the one that's playing.
 const LARGE: u32 = 640;
+/// And for the panel, which makes it smaller itself.
+const TINY: u32 = 132;
 const QUALITY: u8 = 82;
 /// How many songs of a folder are asked. The rest is unlikely to know more.
 const ASKED: usize = 3;
@@ -54,6 +56,12 @@ impl Covers {
     /// have different ones.
     pub fn large(&self, song: &Path, album: &[&Path]) -> Result<Option<Vec<u8>>> {
         embedded(song).or_else(|| find(album)).map(|cover| square(cover, LARGE)).transpose()
+    }
+
+    /// The same as a tiny picture, for the panel.
+    pub fn tiny(&self, song: &Path, album: &[&Path]) -> Option<RgbImage> {
+        let cover = embedded(song).or_else(|| find(album))?;
+        Some(middle(cover, TINY).to_rgb8())
     }
 }
 
@@ -125,16 +133,20 @@ fn decode(data: &[u8]) -> Option<DynamicImage> {
 }
 
 /// The middle of it, if it isn't square. It's never made larger.
-fn square(cover: DynamicImage, size: u32) -> Result<Vec<u8>> {
+fn middle(cover: DynamicImage, size: u32) -> DynamicImage {
     let side = cover.width().min(cover.height());
     let (x, y) = ((cover.width() - side) / 2, (cover.height() - side) / 2);
-    let mut cover = cover.crop_imm(x, y, side, side);
-    if side > size {
-        cover = cover.resize_exact(size, size, FilterType::CatmullRom);
+    let cover = cover.crop_imm(x, y, side, side);
+    match side > size {
+        true => cover.resize_exact(size, size, FilterType::CatmullRom),
+        false => cover,
     }
+}
+
+fn square(cover: DynamicImage, size: u32) -> Result<Vec<u8>> {
     let mut jpeg = Vec::new();
     JpegEncoder::new_with_quality(&mut jpeg, QUALITY)
-        .encode_image(&cover.to_rgb8())
+        .encode_image(&middle(cover, size).to_rgb8())
         .context("making a smaller cover failed")?;
     Ok(jpeg)
 }

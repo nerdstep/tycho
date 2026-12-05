@@ -33,6 +33,8 @@ pub struct State {
     pub queue: Queue,
     pub position_ms: u64,
     pub listened_ms: u64,
+    /// The position when it counted as heard, if that was this time.
+    pub heard_at_ms: Option<u64>,
     pub paused: bool,
     /// From 0 to 1.
     pub volume: f32,
@@ -40,6 +42,14 @@ pub struct State {
     pub no_device: Option<String>,
     /// The last song that couldn't be played, and why.
     pub failed: Option<(i64, String)>,
+}
+
+impl State {
+    /// With another song.
+    fn start_over(&mut self) {
+        (self.position_ms, self.listened_ms, self.paused) = (0, 0, false);
+        self.heard_at_ms = None;
+    }
 }
 
 pub struct Deck {
@@ -212,7 +222,7 @@ impl Drop for Deck {
 }
 
 fn begin(state: &mut State, items: Vec<Item>) -> Command {
-    (state.position_ms, state.listened_ms, state.paused) = (0, 0, false);
+    state.start_over();
     state.failed = None;
     Command::Play(items)
 }
@@ -231,16 +241,26 @@ fn follow(state: &mut State) -> Command {
 fn listen(events: &Receiver<Event>, db: &Db, state: &Mutex<State>, on_change: &OnChange) {
     let mut recorder = Recorder::default();
     for event in events {
-        match recorder.record(db, &event) {
-            Ok(Some(track)) => on_change(Change::Heard { track }),
-            Ok(None) => {}
-            Err(e) => eprintln!("saving the history failed: {e:#}"),
-        }
+        let heard = recorder.record(db, &event).unwrap_or_else(|e| {
+            eprintln!("saving the history failed: {e:#}");
+            None
+        });
         // On its own line, so it's unlocked again for whoever looks at it now.
         let change = note(&mut lock(state), event);
+        if let Some(track) = heard {
+            mark_heard(&mut lock(state), track);
+            on_change(Change::Heard { track });
+        }
         if let Some(change) = change {
             on_change(change);
         }
+    }
+}
+
+/// Unless something else plays by now.
+fn mark_heard(state: &mut State, track: i64) {
+    if state.queue.current().is_some_and(|item| item.track == track) {
+        state.heard_at_ms = Some(state.position_ms);
     }
 }
 
@@ -249,7 +269,7 @@ fn note(state: &mut State, event: Event) -> Option<Change> {
     match event {
         Event::Started(item) => {
             state.queue.started(&item);
-            (state.position_ms, state.listened_ms, state.paused) = (0, 0, false);
+            state.start_over();
             Some(Change::Songs)
         }
         Event::Progress { id, position_ms, listened_ms, paused } => {
@@ -273,7 +293,7 @@ fn note(state: &mut State, event: Event) -> Option<Change> {
         Event::Done { .. } => {
             state.queue.done();
             state.no_device = None;
-            (state.position_ms, state.listened_ms, state.paused) = (0, 0, false);
+            state.start_over();
             Some(Change::Songs)
         }
     }

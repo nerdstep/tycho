@@ -6,7 +6,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tycho_core::{Change, From, Library, enough_ms, now, player::Item};
 
-use crate::{Tycho, desktop, media::MediaKeys, signal};
+use crate::{Tycho, desktop, media::MediaKeys, panel, signal};
 
 /// How many songs a shuffle has up next, and when it gets more.
 const SHUFFLED: usize = 40;
@@ -147,6 +147,7 @@ pub fn changed(app: &AppHandle, change: Change) {
             let _ = app.emit("heard", HeardView { track, at });
         }
     }
+    panel::update(app);
     if let Some(keys) = app.try_state::<MediaKeys>() {
         keys.show(&tycho, change);
     }
@@ -175,6 +176,14 @@ fn shuffled(tycho: &Tycho, except: &HashSet<i64>) -> Vec<Item> {
 
 pub fn start_shuffle(tycho: &Tycho) {
     tycho.deck.play(shuffled(tycho, &HashSet::new()), true);
+}
+
+pub fn play_album(app: &AppHandle, tycho: &Tycho, album: i64) {
+    let songs: Vec<i64> = {
+        let library = tycho.library();
+        library.album(album).iter().flat_map(|album| &album.songs).map(|(_, id)| *id).collect()
+    };
+    tycho.deck.play(picked(app, tycho, &songs), false);
 }
 
 fn picked(app: &AppHandle, tycho: &Tycho, songs: &[i64]) -> Vec<Item> {

@@ -5,12 +5,14 @@ use std::{os::windows::process::CommandExt, path::Path, process::Command};
 use anyhow::{Context, Result, ensure};
 use tauri::{
     AppHandle, Manager, Theme, WebviewUrl, WebviewWindowBuilder,
-    menu::{Menu, MenuItem, PredefinedMenuItem},
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     window::Color,
 };
 
-use crate::{Tycho, library, player};
+use tycho_core::panel::HOTKEY;
+
+use crate::{Tycho, library, panel, player};
 
 pub const MAIN_WINDOW: &str = "main";
 const TRAY: &str = "main";
@@ -57,6 +59,17 @@ fn size(app: &AppHandle) -> (f64, f64) {
 pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     let item = |id, text| MenuItem::with_id(app, id, text, true, None::<&str>);
     let separator = || PredefinedMenuItem::separator(app);
+    let has_panel = app.state::<Tycho>().panel.is_on();
+    let panel = CheckMenuItem::with_id(
+        app,
+        "panel",
+        "Panel on the desktop",
+        true,
+        has_panel,
+        None::<&str>,
+    )?;
+    let forward =
+        MenuItem::with_id(app, "forward", "Bring the panel forward", has_panel, Some(HOTKEY))?;
     let menu = Menu::with_items(
         app,
         &[
@@ -66,6 +79,9 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
             &item("skip", "Next")?,
             &item("shuffle", "Shuffle")?,
             &separator()?,
+            &panel,
+            &forward,
+            &separator()?,
             &item("quit", "Quit Tycho")?,
         ],
     )?;
@@ -73,11 +89,23 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
         .tooltip("Tycho")
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| match event.id().as_ref() {
+        .on_menu_event(move |app, event| match event.id().as_ref() {
             "open" => show_main(app),
             "pause" => in_background(app, |tycho| tycho.deck.play_pause()),
             "skip" => in_background(app, |tycho| tycho.deck.skip()),
             "shuffle" => in_background(app, player::start_shuffle),
+            // The click has already changed the check mark.
+            "panel" => {
+                if let Err(e) = panel::set(app, panel.is_checked().unwrap_or(false)) {
+                    eprintln!("showing the panel failed: {e:#}");
+                }
+                let tycho = app.state::<Tycho>();
+                let is_on = tycho.panel.is_on();
+                let _ = panel.set_checked(is_on);
+                let _ = forward.set_enabled(is_on);
+                tycho.save_settings();
+            }
+            "forward" => app.state::<Tycho>().panel.come_forward(),
             "quit" => app.exit(0),
             _ => {}
         })
