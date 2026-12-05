@@ -114,6 +114,7 @@ export class SkyCanvas {
     g.y -= dy / scale
     this.keepNear()
     if (now) Object.assign(this.view, g)
+    this.dirty = true
     this.kick()
   }
 
@@ -138,9 +139,11 @@ export class SkyCanvas {
     }
   }
 
+  /** Draws on the next frame. Something that moves slowly may be waiting, but not this. */
   kick = () => {
-    if (this.frame || this.timer) return
-    this.frame = requestAnimationFrame(this.draw)
+    clearTimeout(this.timer)
+    this.timer = 0
+    if (!this.frame) this.frame = requestAnimationFrame(this.draw)
   }
 
   private draw = (now: number) => {
@@ -194,10 +197,7 @@ export class SkyCanvas {
     if (isMoving || reveal < 1 || this.flares.length > 0) {
       this.kick()
     } else if ((playing !== null || signal !== null) && !calm()) {
-      this.timer = window.setTimeout(() => {
-        this.timer = 0
-        this.kick()
-      }, SLOW_MS)
+      this.timer = window.setTimeout(this.kick, SLOW_MS)
     }
   }
 }
