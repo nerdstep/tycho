@@ -1,0 +1,306 @@
+//! Looking albums up at Discogs, which knows the records MusicBrainz often doesn't: vinyl, EPs,
+//! DJ compilations. It needs a token from a free Discogs account, which someone gives Tycho.
+//!
+//! An album is found by its songs as much as by its name: what's on it says it's the same record
+//! even where the artist was tagged wrong, and a record of the same name with other songs isn't it.
+
+use std::collections::HashSet;
+
+use anyhow::{Context, Result};
+use serde::Deserialize;
+
+use crate::{
+    lookup::{self, Known, Matched, Site, plain_title},
+    names,
+};
+
+const API: &str = "https://api.discogs.com";
+/// How many of each search's results are opened to see their songs.
+const OPENED_A_SEARCH: usize = 3;
+/// How many records one lookup opens at most, a few seconds' worth.
+const MOST_OPENED: usize = 6;
+/// The share of an album's songs that have to be on a record, for it to be that record.
+const ON_IT: f64 = 2.0 / 3.0;
+
+/// The album, if Discogs has it, found by its title, its artist, and its songs.
+pub fn album(
+    token: &str,
+    artist: Option<&str>,
+    title: &str,
+    songs: &[&str],
+) -> Result<Option<Known>> {
+    let mut opened = HashSet::new();
+    for search in searches(artist, title, songs) {
+        let mut query: Vec<(&str, &str)> =
+            search.iter().map(|(name, value)| (*name, value.as_str())).collect();
+        query.extend([("type", "release"), ("per_page", "10")]);
+        let body =
+            lookup::get(Site::Discogs, &format!("{API}/database/search"), &query, Some(token))?;
+        let found: Search =
+            serde_json::from_str(&body).context("Discogs answered with nonsense")?;
+        for result in found.results.into_iter().take(OPENED_A_SEARCH) {
+            // A release of a record that has others is opened as the record, which says when
+            // the first of them came out.
+            let id = match result.master_id {
+                Some(master) if master > 0 => format!("masters/{master}"),
+                _ => format!("releases/{}", result.id),
+            };
+            if !opened.insert(id.clone()) {
+                continue;
+            }
+            if opened.len() > MOST_OPENED {
+                return Ok(None);
+            }
+            let body = lookup::get(Site::Discogs, &format!("{API}/{id}"), &[], Some(token))?;
+            let record: Record =
+                serde_json::from_str(&body).context("Discogs answered with nonsense")?;
+            if let Some(known) = judge(record, id, artist, title, songs) {
+                return Ok(Some(known));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// Whether Discogs takes the token, with one small search.
+pub fn check(token: &str) -> Result<()> {
+    let query = [("q", "tycho"), ("per_page", "1")];
+    lookup::get(Site::Discogs, &format!("{API}/database/search"), &query, Some(token)).map(drop)
+}
+
+/// What to search for, the surest first: by artist and title, by title, and by one of its songs.
+fn searches(artist: Option<&str>, title: &str, songs: &[&str]) -> Vec<Vec<(&'static str, String)>> {
+    let title = title.trim();
+    let mut all = Vec::new();
+    if let Some(artist) = artist {
+        all.push(vec![("artist", artist.to_owned()), ("release_title", title.to_owned())]);
+    }
+    all.push(vec![("release_title", title.to_owned())]);
+    let plain = plain_title(title);
+    if plain != title && !plain.is_empty() {
+        all.push(vec![("release_title", plain.to_owned())]);
+    }
+    // The song with the longest name says the most, unless it's named like the album.
+    let song = songs
+        .iter()
+        .filter(|song| names::key(song) != names::key(title))
+        .max_by_key(|song| names::key(song).len());
+    if let Some(song) = song {
+        all.push(vec![("track", (*song).to_owned())]);
+    }
+    all
+}
+
+/// Whether a record is the album: most of its songs are on it, or it has the same title and
+/// artist and doesn't leave out most of its songs.
+fn judge(
+    record: Record,
+    id: String,
+    artist: Option<&str>,
+    title: &str,
+    songs: &[&str],
+) -> Option<Known> {
+    let mut theirs = Vec::new();
+    tracks(&record.tracklist, &mut theirs);
+    let matched = songs.iter().filter(|song| theirs.iter().any(|track| same(song, track))).count();
+    let by = artist_of(&record.artists);
+    let same_title = same(title, &record.title);
+    let same_artist = artist.is_none_or(|artist| names::key(artist) == names::key(&by));
+    let mostly_on_it = songs.len() >= 3 && matched as f64 >= songs.len() as f64 * ON_IT;
+    let named = same_title && same_artist && (songs.len() < 3 || matched * 2 >= songs.len());
+    if !(mostly_on_it || named) {
+        return None;
+    }
+    let year = match record.year {
+        serde_json::Value::Number(year) => year.as_u64(),
+        serde_json::Value::String(year) => year.get(..4).and_then(|year| year.parse().ok()),
+        _ => None,
+    };
+    Some(Known {
+        site: Site::Discogs,
+        year: year.and_then(|year| u16::try_from(year).ok()).filter(|year| *year > 0),
+        title: record.title,
+        artist: by,
+        id,
+        matched: (!theirs.is_empty() && !songs.is_empty())
+            .then_some(Matched { songs: matched, of: songs.len() }),
+    })
+}
+
+/// The same name, or the same without what's added at its end, such as "EP" or "(Remix)".
+fn same(ours: &str, theirs: &str) -> bool {
+    names::key(ours) == names::key(theirs)
+        || names::key(plain_title(ours)) == names::key(plain_title(theirs))
+}
+
+/// Every song's title, also those inside a medley or a mix.
+fn tracks<'a>(list: &'a [Track], into: &mut Vec<&'a str>) {
+    for track in list {
+        if track.kind != "heading" && !track.title.is_empty() {
+            into.push(&track.title);
+        }
+        tracks(&track.sub_tracks, into);
+    }
+}
+
+/// The artists as people would write them: "Atmos (2)" is Discogs's second Atmos, and an artist
+/// that was credited another way has a star. "Various" is a compilation.
+fn artist_of(artists: &[Artist]) -> String {
+    let mut by = String::new();
+    for (at, artist) in artists.iter().enumerate() {
+        let name = artist.name.trim().trim_end_matches('*');
+        let name = match name.rsplit_once(" (") {
+            Some((name, number))
+                if number.strip_suffix(')').is_some_and(|n| n.parse::<u32>().is_ok()) =>
+            {
+                name
+            }
+            _ => name,
+        };
+        by.push_str(name);
+        let join = artist.join.trim();
+        if at + 1 < artists.len() {
+            match join {
+                "" | "," => by.push_str(", "),
+                join => by.push_str(&format!(" {join} ")),
+            }
+        }
+    }
+    if by == "Various" { "Various Artists".to_owned() } else { by }
+}
+
+#[derive(Deserialize)]
+struct Search {
+    #[serde(default)]
+    results: Vec<Result_>,
+}
+
+#[derive(Deserialize)]
+struct Result_ {
+    id: u64,
+    #[serde(default)]
+    master_id: Option<u64>,
+}
+
+/// A release, or a master: the record its releases are of.
+#[derive(Deserialize)]
+struct Record {
+    #[serde(default)]
+    title: String,
+    /// Zero when it isn't known.
+    #[serde(default)]
+    year: serde_json::Value,
+    #[serde(default)]
+    artists: Vec<Artist>,
+    #[serde(default)]
+    tracklist: Vec<Track>,
+}
+
+#[derive(Deserialize)]
+struct Artist {
+    name: String,
+    #[serde(default)]
+    join: String,
+}
+
+#[derive(Deserialize)]
+struct Track {
+    #[serde(default)]
+    title: String,
+    /// "track", or "heading" for a side's or a disc's name, or "index" for a medley.
+    #[serde(rename = "type_", default)]
+    kind: String,
+    #[serde(default)]
+    sub_tracks: Vec<Track>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// As Discogs has the EP, credited to another artist than the files are.
+    const GROUNDED: &str = r#"{"id": 382845, "title": "Grounded EP", "year": 2000,
+        "artists": [{"name": "Atmos (2)", "anv": "", "join": ""}],
+        "tracklist": [
+            {"position": "A1", "type_": "track", "title": "Multiple Connotations"},
+            {"position": "A2", "type_": "track", "title": "Blinds Pulled"},
+            {"position": "B1", "type_": "track", "title": "Beatitude"},
+            {"position": "B2", "type_": "track", "title": "4 By 4"},
+            {"position": "B3", "type_": "track", "title": "Multiple Connotations (Instrumental)"}
+        ]}"#;
+
+    const SONGS: [&str; 5] = [
+        "Multiple Connotations",
+        "Blinds Pulled",
+        "Beatitude",
+        "4 By 4",
+        "Multiple Connotations (Instrumental)",
+    ];
+
+    fn record(json: &str) -> Record {
+        serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn an_album_is_found_by_its_songs_whoever_it_was_tagged_by() {
+        let known =
+            judge(record(GROUNDED), "masters/1".into(), Some("Atmosphere"), "Grounded EP", &SONGS)
+                .unwrap();
+        assert_eq!((known.artist.as_str(), known.year), ("Atmos", Some(2000)));
+        assert_eq!(known.matched, Some(Matched { songs: 5, of: 5 }));
+    }
+
+    #[test]
+    fn the_same_name_with_other_songs_isnt_it() {
+        let other = ["One", "Two", "Three", "Four"];
+        assert_eq!(judge(record(GROUNDED), "x".into(), Some("Atmos"), "Grounded EP", &other), None);
+    }
+
+    #[test]
+    fn the_same_name_is_enough_with_too_few_songs_to_tell() {
+        let known = judge(record(GROUNDED), "x".into(), Some("Atmos"), "Grounded", &["Mix"]);
+        assert_eq!(known.map(|known| known.year), Some(Some(2000)));
+        assert_eq!(judge(record(GROUNDED), "x".into(), Some("Else"), "Grounded", &["Mix"]), None);
+    }
+
+    #[test]
+    fn a_compilation_is_by_various_artists() {
+        let json = r#"{"title": "Destination Goa - The Fifth Chapter - DG5", "year": "1997",
+            "artists": [{"name": "Various", "join": ""}],
+            "tracklist": [
+                {"type_": "heading", "title": "CD1"},
+                {"type_": "track", "title": "Gnocchi"},
+                {"type_": "track", "title": "Lunar Civilization"},
+                {"type_": "index", "title": "", "sub_tracks": [
+                    {"type_": "track", "title": "Life On Mars"}]}
+            ]}"#;
+        let songs = ["Gnocchi", "Lunar Civilization", "Life On Mars"];
+        let known = judge(record(json), "x".into(), None, "Destination Goa 5", &songs).unwrap();
+        assert_eq!((known.artist.as_str(), known.year), ("Various Artists", Some(1997)));
+    }
+
+    #[test]
+    fn an_unknown_year_is_none() {
+        let json = r#"{"title": "X", "year": 0, "artists": [{"name": "A"}], "tracklist": []}"#;
+        let known = judge(record(json), "x".into(), Some("A"), "X", &[]).unwrap();
+        assert_eq!((known.year, known.matched), (None, None));
+    }
+
+    #[test]
+    fn artists_read_as_people_write_them() {
+        let artists: Vec<Artist> = serde_json::from_str(
+            r#"[{"name": "Noisia", "join": "&"}, {"name": "Mefjus*", "join": ","},
+                {"name": "Hybris (3)", "join": ""}]"#,
+        )
+        .unwrap();
+        assert_eq!(artist_of(&artists), "Noisia & Mefjus, Hybris");
+    }
+
+    #[test]
+    fn a_song_is_searched_for_last() {
+        let found = searches(Some("A"), "Grounded EP", &SONGS);
+        let names: Vec<&str> = found.iter().map(|search| search[0].0).collect();
+        assert_eq!(names, ["artist", "release_title", "release_title", "track"]);
+        assert_eq!(found[3][0].1, "Multiple Connotations (Instrumental)");
+    }
+}

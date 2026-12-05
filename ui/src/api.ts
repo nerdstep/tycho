@@ -124,7 +124,15 @@ export interface Change {
 export interface Gap {
   /** Also says what the tags were, so a skip lasts until they change. */
   key: string
-  kind: 'noYear' | 'spellings' | 'years' | 'noTitles' | 'numberedTitles' | 'genres' | 'noNumbers'
+  kind:
+    | 'noYear'
+    | 'spellings'
+    | 'artist'
+    | 'years'
+    | 'noTitles'
+    | 'numberedTitles'
+    | 'genres'
+    | 'noNumbers'
   album: number | null
   question: string
   evidence: string[]
@@ -168,6 +176,8 @@ export interface Tidy {
   decisions: Decision[]
   /** Whether things may be looked up online. */
   lookups: boolean
+  /** Whether Discogs has a token, so it's asked too. */
+  discogs: boolean
 }
 
 export interface Heard {
@@ -198,8 +208,15 @@ export const api = {
   skipGap: (key: string) => invoke<void>('skip_gap', { key }),
   /** Yes or no to looking things up online. */
   allowLookups: (allowed: boolean) => invoke<void>('allow_lookups', { allowed }),
-  /** At MusicBrainz, once that's allowed. */
+  /** At MusicBrainz, and at Discogs with a token, once that's allowed. */
   lookUp: (key: string) => invoke<Tidy>('look_up', { key }),
+  /** Discogs's token, which is checked there first, or none to forget it. */
+  setDiscogs: (token: string | null) => invoke<void>('set_discogs', { token }),
+  /** Opens a search for a gap's album in the browser. Tycho sends nothing itself. */
+  searchFor: (key: string, site: 'discogs' | 'web') =>
+    invoke<void>('search_for', { key, on: site }),
+  /** Opens the page at Discogs where a token is made. */
+  openDiscogsTokens: () => invoke<void>('open_discogs_tokens'),
   /** One decision, or all of them. What was applied is written back into the files. */
   undoFixes: (at: number | null = null) => invoke<Written>('undo_fixes', { at }),
   /** What applying, or undoing what was applied, would write into the files. */

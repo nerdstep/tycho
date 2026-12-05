@@ -3,6 +3,7 @@
 mod covers;
 mod db;
 mod deck;
+pub mod discogs;
 mod fingerprint;
 mod library;
 pub mod lookup;

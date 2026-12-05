@@ -14,6 +14,7 @@ use serde::Serialize;
 use crate::{
     db::Song,
     library::{Album, Library},
+    lookup::{Answer, Known, Site},
     names,
     tags::Tags,
 };
@@ -115,6 +116,8 @@ pub enum Kind {
     NoYear,
     /// An artist is spelled more than one way, which can split their albums.
     Spellings,
+    /// An album found online by its songs is credited to someone else than it's tagged with.
+    Artist,
     /// The songs of an album disagree on the year.
     Years,
     /// Songs without a title, which show their file names.
@@ -172,6 +175,7 @@ impl Gap {
         let value = self.suggestion.clone().unwrap_or_default();
         match (self.kind, album) {
             (Kind::NoYear | Kind::Years, Some(album)) => format!("{album}: the year"),
+            (Kind::Artist, Some(album)) => format!("{album}: the artist"),
             (Kind::Genres, Some(album)) => format!("{album}: the genre"),
             (Kind::NoTitles | Kind::NumberedTitles, Some(album)) => format!("{album}: titles"),
             (Kind::NoNumbers, Some(album)) => format!("{album}: track numbers"),
@@ -180,42 +184,141 @@ impl Gap {
     }
 }
 
-/// What looking an album up online found, which goes into its gap: a year to suggest, or why
-/// there isn't one.
-pub fn looked_up(gap: &mut Gap, known: Option<&crate::lookup::Known>) {
-    if !gap.can_look_up {
-        return;
-    }
-    gap.can_look_up = false;
-    match known {
-        Some(known) => match known.year {
-            Some(year) => {
-                gap.evidence.push(format!(
-                    "MusicBrainz has \u{201c}{}\u{201d} by {}, first out in {year}.",
-                    known.title, known.artist
-                ));
-                gap.suggestion = Some(year.to_string());
-                gap.changes = gap.changes_with(&year.to_string());
-                gap.source = "musicbrainz";
-            }
-            None => gap.evidence.push("MusicBrainz has it, but not when it came out.".to_owned()),
-        },
-        None => gap.evidence.push("MusicBrainz doesn't know it either.".to_owned()),
+/// What was looked up online, by album, and the sites that can be asked.
+pub struct Looked {
+    /// By [`album_key`], in the order the sites were asked.
+    pub answers: HashMap<String, Vec<Answer>>,
+    pub sites: Vec<Site>,
+}
+
+impl Default for Looked {
+    fn default() -> Self {
+        Self { answers: HashMap::new(), sites: vec![Site::MusicBrainz] }
     }
 }
 
+/// What an album's lookups are kept by. It stays when its year is fixed, and goes when its artist
+/// or title is.
+pub fn album_key(album: &Album) -> String {
+    format!("{}|{}", album.artist_key, names::key(&album.title))
+}
+
+/// What looking an album up online found, which goes into its gap: a year to suggest, or why
+/// there isn't one, and whether another site could still be asked.
+fn looked_up(gap: &mut Gap, answers: &[Answer], sites: &[Site]) {
+    if !gap.can_look_up {
+        return;
+    }
+    for (asked, answer) in answers.iter().enumerate() {
+        let site = answer.site.name();
+        let either = if asked > 0 { " either" } else { "" };
+        let Some(known) = &answer.known else {
+            gap.evidence.push(format!("{site} doesn\u{2019}t know it{either}."));
+            continue;
+        };
+        let Some(year) = known.year else {
+            gap.evidence.push(format!("{site} has it, but not when it came out."));
+            continue;
+        };
+        gap.evidence.push(format!(
+            "{site} has \u{201c}{}\u{201d} by {}, first out in {year}.",
+            known.title, known.artist
+        ));
+        gap.evidence.extend(on_it(known));
+        if gap.suggestion.is_none() {
+            gap.suggestion = Some(year.to_string());
+            gap.changes = gap.changes_with(&year.to_string());
+            gap.source = match answer.site {
+                Site::MusicBrainz => "musicbrainz",
+                Site::Discogs => "discogs",
+            };
+        }
+    }
+    let unasked = |site: &Site| !answers.iter().any(|answer| answer.site == *site);
+    gap.can_look_up = gap.suggestion.is_none() && sites.iter().any(unasked);
+}
+
+/// How many of someone's songs are on an album found online.
+fn on_it(known: &Known) -> Option<String> {
+    let matched = known.matched.filter(|matched| matched.of > 1 && matched.songs > 0)?;
+    Some(match matched.songs == matched.of {
+        true => format!("All {} of your songs are on it.", matched.of),
+        false => format!("{} of your {} songs are on it.", matched.songs, matched.of),
+    })
+}
+
+/// An album found online by its songs, which is credited to someone else there.
+fn credited(album: &Album, songs: &[&Song], known: &Known) -> Option<Gap> {
+    let matched = known.matched?;
+    if matched.of < 3 || (matched.songs as f64) < matched.of as f64 * AGREEING {
+        return None;
+    }
+    let various = names::key(&known.artist) == "variousartists";
+    if names::key(&known.artist) == album.artist_key || (various && album.is_compilation()) {
+        return None;
+    }
+    let after = Some(known.artist.clone());
+    let changes: Vec<Change> = songs
+        .iter()
+        .flat_map(|song| {
+            let is_theirs = |field: Field| {
+                field.get(&song.tags).is_some_and(|value| names::key(&value) == album.artist_key)
+            };
+            // A compilation's songs keep their own artists, and the album gets the credit.
+            let artist = (!various && is_theirs(Field::Artist))
+                .then(|| change(song, Field::Artist, after.clone()));
+            let album_artist = (various || is_theirs(Field::AlbumArtist))
+                .then(|| change(song, Field::AlbumArtist, after.clone()));
+            [artist, album_artist].into_iter().flatten()
+        })
+        .collect();
+    if changes.is_empty() {
+        return None;
+    }
+    let site = known.site.name();
+    let mut evidence = vec![format!(
+        "{site} credits \u{201c}{}\u{201d} to {}, not {}.",
+        known.title, known.artist, album.artist
+    )];
+    evidence.extend(on_it(known));
+    Some(Gap {
+        key: key(Kind::Artist, &album_key(album), &changes),
+        kind: Kind::Artist,
+        album: Some(album.id),
+        question: "Who made this album?".to_owned(),
+        evidence,
+        suggestion: after,
+        alternatives: Vec::new(),
+        open: true,
+        can_look_up: false,
+        changes,
+        source: match known.site {
+            Site::MusicBrainz => "musicbrainz",
+            Site::Discogs => "discogs",
+        },
+    })
+}
+
 /// Every gap that wasn't skipped, the most noticed first.
-pub fn gaps(library: &Library, skipped: &HashSet<String>) -> Vec<Gap> {
+pub fn gaps(library: &Library, skipped: &HashSet<String>, looked: &Looked) -> Vec<Gap> {
     let mut found = Vec::new();
+    // Asked about by someone just now, so they come right after their album's year.
+    let mut credits = Vec::new();
     for album in library.albums() {
         if album.loose {
             continue;
         }
         let songs: Vec<&Song> = library.songs_of(album).collect();
+        let answers = looked.answers.get(&album_key(album)).map_or(&[][..], Vec::as_slice);
+        let known = answers.iter().filter_map(|answer| answer.known.as_ref());
+        credits.extend(known.filter_map(|known| credited(album, &songs, known)).take(1));
         // A folder of singles has no one year or genre, and its songs no order.
         let collection = songs.len() > MOST_SONGS || names::key(&album.title).contains("singles");
         if !collection {
-            found.extend(years(album, &songs));
+            found.extend(years(album, &songs).map(|mut gap| {
+                looked_up(&mut gap, answers, &looked.sites);
+                gap
+            }));
             if !album.is_compilation() {
                 found.extend(agreement(album.id, &songs, Field::Genre));
             }
@@ -229,7 +332,7 @@ pub fn gaps(library: &Library, skipped: &HashSet<String>) -> Vec<Gap> {
     let weight = |gap: &Gap| {
         let kind = match gap.kind {
             Kind::NoYear => 5.0,
-            Kind::Spellings | Kind::Years => 4.0,
+            Kind::Spellings | Kind::Years | Kind::Artist => 4.0,
             Kind::NoTitles | Kind::NumberedTitles => 3.0,
             Kind::Genres => 2.0,
             Kind::NoNumbers => 1.0,
@@ -237,6 +340,11 @@ pub fn gaps(library: &Library, skipped: &HashSet<String>) -> Vec<Gap> {
         kind * (1.0 + (gap.changes.len() as f64).ln())
     };
     found.sort_by(|a, b| weight(b).total_cmp(&weight(a)).then(a.kind.cmp(&b.kind)));
+    for credit in credits.into_iter().filter(|gap| !skipped.contains(&gap.key)) {
+        let year =
+            found.iter().position(|gap| gap.album == credit.album && gap.kind == Kind::NoYear);
+        found.insert(year.map_or(0, |at| at + 1), credit);
+    }
     found
 }
 
@@ -281,6 +389,29 @@ fn year_in(name: &str) -> Option<u16> {
     None
 }
 
+/// The year of a whole date, such as "07/03/2007", "2007-03-07" or "7.3.2007".
+fn dated(text: &str) -> Option<u16> {
+    text.split(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | '[' | ']' | ',')).find_map(
+        |word| {
+            let parts: Vec<&str> = word.split(['/', '-', '.']).collect();
+            let [a, b, c] = parts[..] else { return None };
+            if ![a, b, c]
+                .iter()
+                .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+            {
+                return None;
+            }
+            let short = |part: &str| part.len() <= 2;
+            let year = match (a.len(), c.len()) {
+                (4, _) if short(b) && short(c) => a,
+                (_, 4) if short(a) && short(b) => c,
+                _ => return None,
+            };
+            year.parse().ok().filter(|year| (1900..=2099).contains(year))
+        },
+    )
+}
+
 /// The folders an album's songs are in, and the ones above those, which a disc set has.
 fn folders<'a>(songs: &[&'a Song]) -> Vec<&'a Path> {
     let mut seen = Vec::new();
@@ -316,9 +447,18 @@ fn years(album: &Album, songs: &[&Song]) -> Option<Gap> {
             .chain(titled)
             .chain(files)
             .find_map(|(name, because)| Some((year_in(&name)?, because)));
+        // A song can be called "1999", so only a whole date in its title, as a recorded mix has.
+        let found = found.or_else(|| {
+            songs.iter().find_map(|song| {
+                let title = song.tags.title.as_deref()?;
+                let because = format!("A song is called \u{201c}{title}\u{201d}.");
+                Some((dated(title)?, because))
+            })
+        });
         let source = match &found {
             Some((_, because)) if because.starts_with("Its folder") => "folder",
             Some((_, because)) if because.starts_with("Its title") => "title",
+            Some((_, because)) if because.starts_with("A song") => "song",
             Some(_) => "file",
             None => "none",
         };
@@ -664,7 +804,7 @@ mod tests {
     }
 
     fn found(songs: &[&str]) -> Vec<(Kind, Option<String>, usize)> {
-        let gaps = gaps(&library(songs), &HashSet::new());
+        let gaps = gaps(&library(songs), &HashSet::new(), &Looked::default());
         gaps.into_iter().map(|gap| (gap.kind, gap.suggestion, gap.changes.len())).collect()
     }
 
@@ -696,7 +836,7 @@ mod tests {
             "(2003) Album/b.mp3 | A | Album | 2006 | b",
             "(2003) Album/c.mp3 | A | Album | 2003 | c",
         ];
-        let gap = gaps(&library(&songs), &HashSet::new()).remove(0);
+        let gap = gaps(&library(&songs), &HashSet::new(), &Looked::default()).remove(0);
         assert_eq!(gap.suggestion.as_deref(), Some("2006"));
         assert_eq!(gap.alternatives, ["2003"]);
         assert!(gap.evidence.iter().any(|line| line.contains("folder")), "{:?}", gap.evidence);
@@ -747,7 +887,7 @@ mod tests {
             "x/b.mp3 | A | X | 2000 | 02 - Two",
             "x/c.mp3 | A | X | 2000 | 03 Three",
         ];
-        let gaps = gaps(&library(&tracks), &HashSet::new());
+        let gaps = gaps(&library(&tracks), &HashSet::new(), &Looked::default());
         let titles: Vec<_> = gaps[0].changes.iter().filter(|c| c.field == Field::Title).collect();
         assert_eq!(titles[0].after.as_deref(), Some("One"));
         assert_eq!(titles[2].after.as_deref(), Some("Three"));
@@ -762,18 +902,93 @@ mod tests {
         let songs = ["x/03 - Song_Name.mp3 | A | X | 2000 |"];
         // And its number, too.
         assert_eq!(found(&songs), [(Kind::NoTitles, None, 1), (Kind::NoNumbers, None, 1)]);
-        let gaps = gaps(&library(&songs), &HashSet::new());
+        let gaps = gaps(&library(&songs), &HashSet::new(), &Looked::default());
         assert_eq!(gaps[0].changes[0].after.as_deref(), Some("Song Name"));
     }
 
     #[test]
     fn a_skipped_gap_stays_skipped_until_its_tags_change() {
         let songs = ["Album (1993)/a.mp3 | A | Album | | a"];
-        let gap = gaps(&library(&songs), &HashSet::new()).remove(0);
+        let gap = gaps(&library(&songs), &HashSet::new(), &Looked::default()).remove(0);
         let skipped = HashSet::from([gap.key]);
-        assert!(gaps(&library(&songs), &skipped).is_empty());
+        assert!(gaps(&library(&songs), &skipped, &Looked::default()).is_empty());
         let other =
             ["Album (1993)/a.mp3 | A | Album | | b", "Album (1993)/b.mp3 | A | Album | | a"];
-        assert_eq!(gaps(&library(&other), &skipped).len(), 1);
+        assert_eq!(gaps(&library(&other), &skipped, &Looked::default()).len(), 1);
+    }
+
+    #[test]
+    fn a_whole_date_in_a_song_title_is_its_year() {
+        let songs = ["x/mix.mp3 | Audio1 | Primary Element | | Primary Element 07/03/2007"];
+        assert_eq!(found(&songs), [(Kind::NoYear, Some("2007".into()), 1)]);
+        assert_eq!(dated("Live (2007-03-07)"), Some(2007));
+        assert_eq!(dated("Mix 7.3.2007"), Some(2007));
+        // A song called "1999" says nothing about when its album came out.
+        assert_eq!(dated("1999"), None);
+        assert_eq!(dated("Remix 2/3"), None);
+        assert_eq!(dated("Live 12-2007"), None);
+    }
+
+    fn grounded() -> (Library, Looked) {
+        let songs = [
+            "x/1.mp3 | Atmosphere | Grounded EP | | Multiple Connotations",
+            "x/2.mp3 | Atmosphere | Grounded EP | | Blinds Pulled",
+            "x/3.mp3 | Atmosphere | Grounded EP | | Beatitude",
+        ];
+        let library = library(&songs);
+        let album = &library.albums()[0];
+        let known = Known {
+            site: Site::Discogs,
+            title: "Grounded EP".into(),
+            artist: "Atmos".into(),
+            year: Some(2000),
+            id: "releases/382845".into(),
+            matched: Some(crate::lookup::Matched { songs: 3, of: 3 }),
+        };
+        let answers = vec![
+            Answer { site: Site::MusicBrainz, known: None },
+            Answer { site: Site::Discogs, known: Some(known) },
+        ];
+        let key = album_key(album);
+        let looked = Looked {
+            answers: HashMap::from([(key, answers)]),
+            sites: vec![Site::MusicBrainz, Site::Discogs],
+        };
+        (library, looked)
+    }
+
+    #[test]
+    fn what_was_looked_up_fills_the_year_and_says_who_has_it() {
+        let (library, looked) = grounded();
+        let gaps = gaps(&library, &HashSet::new(), &looked);
+        let year = &gaps[0];
+        assert_eq!((year.kind, year.suggestion.as_deref()), (Kind::NoYear, Some("2000")));
+        assert_eq!((year.source, year.can_look_up), ("discogs", false));
+        assert!(year.evidence.iter().any(|line| line == "MusicBrainz doesn’t know it."));
+        assert!(year.evidence.iter().any(|line| line == "All 3 of your songs are on it."));
+    }
+
+    #[test]
+    fn another_site_can_still_be_asked() {
+        let (library, mut looked) = grounded();
+        looked.answers.values_mut().for_each(|answers| answers.truncate(1));
+        let gaps = gaps(&library, &HashSet::new(), &looked);
+        assert!(gaps[0].can_look_up);
+        looked.sites.truncate(1);
+        assert!(!gaps_of(&library, &looked)[0].can_look_up);
+    }
+
+    fn gaps_of(library: &Library, looked: &Looked) -> Vec<Gap> {
+        gaps(library, &HashSet::new(), looked)
+    }
+
+    #[test]
+    fn an_album_found_by_its_songs_asks_who_made_it_after_its_year() {
+        let (library, looked) = grounded();
+        let gaps = gaps_of(&library, &looked);
+        let artist = &gaps[1];
+        assert_eq!((artist.kind, artist.suggestion.as_deref()), (Kind::Artist, Some("Atmos")));
+        assert_eq!(artist.changes.len(), 3);
+        assert!(artist.changes.iter().all(|change| change.field == Field::Artist));
     }
 }

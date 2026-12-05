@@ -114,13 +114,16 @@ Measured on the collection it's designed against: 16 albums have no year at all,
 - **A button with the number of gaps,** next to the folders, opens "Tidy up". `tycho-cli gaps` lists them all, for checking the suggestions.
 - **One question at a time,** with a suggested answer and the evidence for it: "8 of 10 songs say 1993, 2 say 2004. 1993?" It can be taken, changed or skipped. A skipped one doesn't come back unless the tags change.
 - **The gaps people notice first come first:** what moves something in the star field or splits it, such as a missing year or an artist spelled two ways, before what only a tag editor would show, such as a missing album artist.
-- **Evidence from the library itself:** what most songs of an album agree on, the names of folders ("Artist - Album (1993)"), its title and files ("03 - Title.mp3"), and how an artist is spelled on their other albums. Songs have to agree by two to one for Tycho to suggest their year or genre. A close call between spellings goes to the tidier one: "Steve Angello" over "Steve angello". Folders of singles, and albums of more than 60 songs, aren't asked for one year, genre or order.
+- **Evidence from the library itself:** what most songs of an album agree on, the names of folders ("Artist - Album (1993)"), its title and files ("03 - Title.mp3"), a whole date in a song's title, as a recorded mix has ("Primary Element 07/03/2007", but not a song called "1999"), and how an artist is spelled on their other albums. Songs have to agree by two to one for Tycho to suggest their year or genre. A close call between spellings goes to the tidier one: "Steve Angello" over "Steve angello". Folders of singles, and albums of more than 60 songs, aren't asked for one year, genre or order.
 - **What's found on the collection it's designed against:** 56 gaps. 19 artists spelled more than one way, 11 albums without a year (of which 3 get one from their names), 4 that disagree on the year and 3 on the genre, 8 albums with songs that have no title, 2 with numbers in their titles, and 9 without track numbers that their files have.
 - **Evidence from online, after one yes:** MusicBrainz for years, track lists and genres, and the Cover Art Archive for missing covers and albums that show their back first. Only the names of the artist and album are sent, and nothing about listening.
   - **So far, years:** an album without one, that nothing in the library dates, can be looked up. The first time, Tycho asks, and says what's sent. After that it looks up each such album as it comes up, and the bottom of Tidy up has a way to stop it. The yes is kept in `settings.json`.
   - **Only an album with the same title and artist counts,** the first of those to come out, as a wrong year is worse than none. A title is also tried without "EP" or what's in brackets at its end. Compilations are looked up by title alone.
   - **MusicBrainz asks for a request a second at most,** and for a name: "Tycho/0.0.0 (a music player)". When it has too much to do, it turns requests away for a while, for everyone, and says how long to wait. Tycho waits that long and a little more each time, for about 20 seconds in all. Then the question says it's too busy, with a way to try again.
   - Of the 8 albums in the collection that nothing dated: 2 found with a year, 1 found without one, and the rest not known there.
+  - **Discogs is asked next,** for someone who gives Tycho a token from a free Discogs account, as its API needs one, even to read a release. It knows what MusicBrainz often doesn't: vinyl, EPs, DJ compilations. Searched by hand, it dated *Grounded EP* (2000) and *Destination Goa 5* (1997) of the albums MusicBrainz didn't know. The token is kept in `settings.json`, and "Forget Discogs" takes it away.
+  - **Discogs finds an album by its songs:** a record is it when two in three of its songs are on it, or when it has the same title and artist and doesn't leave out most of them. It's searched by artist and title, by title, and by the song with the longest name, and at most 6 records are opened, one a second. Found by its songs, a record can be credited to another artist than the files are: *Grounded EP* is by Atmos, not Atmosphere. Then a question about who made it comes right after the year, and a compilation's credit goes to its album artist only.
+  - **When nothing knows it,** buttons open a search at Discogs or on the web in someone's own browser. Tycho sends nothing itself. A best-of put together at home has no year to find, and is fine in the hub.
 - **Other values the evidence points to** are offered too, to take with one click: the year a folder is named with, other years or genres the songs say, and other spellings.
 - **A fix is kept in Tycho first.** It's shown everywhere in Tycho straight away, and the file stays as it was. Fixes are undone one by one, or all at once.
 - **Applying fixes writes them into the files,** only when someone asks, after a list of every file and what will change in it. The tags they replace are kept, so applying can be undone too. Writing tags doesn't change a track's fingerprint, which is of the audio, so its history stays.
@@ -138,7 +141,7 @@ fixes  (id, path, field, value, before, source, decided_at, applied_at, undone_a
 skips  (id, gap, decided_at)  -- a gap that was left as it is, by what it was about
 ```
 
-- **A fix belongs to a file,** as tags do. `before` is what the tag said, kept for undoing. `source` is where the suggestion came from: the album, the folder, the file name, the artist, MusicBrainz, or someone typing it.
+- **A fix belongs to a file,** as tags do. `before` is what the tag said, kept for undoing. `source` is where the suggestion came from: the album, the folder, the file name, a song's title, the artist, MusicBrainz, Discogs, or someone typing it.
 - **A gap is known by what it's about,** such as "the year of this album", so skipping survives a rescan, but not a change to the tags it was about.
 
 ## Design
@@ -241,6 +244,7 @@ Done when it's the player used every day.
 - [x] Fixes kept in Tycho, shown everywhere, undone one by one
 - [x] Apply fixes to the files, after a list of the changes, and undo that
 - [x] Look up years online, after one yes
+- [x] Ask Discogs too, with a token, and find albums by their songs
 - [ ] Look up track lists, genres and covers too
 
 ### 4. Drift

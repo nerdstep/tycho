@@ -142,6 +142,62 @@ pub fn show_file(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Opens a web page in the browser. Only Tycho's own: nothing from a page or a tag.
+pub fn open_web(url: &str) -> Result<()> {
+    use windows::{
+        Win32::{
+            System::Com::{
+                COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
+            },
+            UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
+        },
+        core::{HSTRING, PCWSTR, w},
+    };
+    ensure!(url.starts_with("https://") && !url.contains(['"', ' ']), "That isn’t a web page.");
+    let url = HSTRING::from(url);
+    // Explorer opens a folder instead of a web address with a query, so Windows itself is asked,
+    // which opens it in the browser someone chose. That needs COM on the thread that asks, which
+    // a thread of Tauri's may not have, or have the other kind of.
+    let opened = std::thread::spawn(move || {
+        // SAFETY: COM is set up and taken down on this thread only, and the strings outlive the
+        // call, which needs no window.
+        unsafe {
+            let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+            let opened = ShellExecuteW(
+                None,
+                w!("open"),
+                &url,
+                PCWSTR::null(),
+                PCWSTR::null(),
+                SW_SHOWNORMAL,
+            );
+            if com.is_ok() {
+                CoUninitialize();
+            }
+            // Anything above 32 says it worked.
+            opened.0 as usize > 32
+        }
+    })
+    .join()
+    .unwrap_or(false);
+    ensure!(opened, "Opening the browser didn’t work.");
+    Ok(())
+}
+
+/// Text to go in a web address, with everything but letters, digits and "-._~" written as bytes.
+pub fn url_encoded(text: &str) -> String {
+    let mut encoded = String::new();
+    for byte in text.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                encoded.push(char::from(byte));
+            }
+            byte => encoded.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    encoded
+}
+
 /// Says what's playing when someone points at the tray icon. Only for the main thread.
 pub fn show_playing(app: &AppHandle) {
     /// Windows cuts it off there.

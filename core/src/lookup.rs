@@ -1,7 +1,8 @@
-//! Looking albums up online, at MusicBrainz, once someone has said yes to it.
+//! Looking albums up online, once someone has said yes to it: at MusicBrainz, and at Discogs for
+//! someone who gave Tycho a token for it.
 //!
-//! Only the names of the album and its artist are sent. MusicBrainz asks for no more than one
-//! request a second, and for a name that says what's asking.
+//! Only names are sent: the album's and its artist's, and for Discogs, one of its songs'. Both
+//! sites ask for a name that says what's asking, and for no more than about one request a second.
 
 use std::{
     sync::Mutex,
@@ -16,17 +17,57 @@ use crate::names;
 
 const SEARCH: &str = "https://musicbrainz.org/ws/2/release-group";
 const AGENT: &str = concat!("Tycho/", env!("CARGO_PKG_VERSION"), " (a music player)");
-const APART: Duration = Duration::from_millis(1100);
 
-/// An album as MusicBrainz knows it.
+/// Where an album can be looked up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Site {
+    MusicBrainz,
+    Discogs,
+}
+
+impl Site {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::MusicBrainz => "MusicBrainz",
+            Self::Discogs => "Discogs",
+        }
+    }
+
+    /// How long it wants between requests.
+    fn apart(self) -> Duration {
+        match self {
+            Self::MusicBrainz => Duration::from_millis(1100),
+            Self::Discogs => Duration::from_millis(1000),
+        }
+    }
+}
+
+/// An album as a site knows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Known {
+    pub site: Site,
     pub title: String,
     pub artist: String,
     /// When it first came out.
     pub year: Option<u16>,
-    /// Its release group, to find it there again.
+    /// Where it is on its site, to find it there again.
     pub id: String,
+    /// How many of the album's songs are on it, when it was found by its songs.
+    pub matched: Option<Matched>,
+}
+
+/// How many of someone's songs are on an album found online.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Matched {
+    pub songs: usize,
+    pub of: usize,
+}
+
+/// What one site said about one album.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Answer {
+    pub site: Site,
+    pub known: Option<Known>,
 }
 
 /// The album by that artist, if MusicBrainz has it. Without an artist, as for a compilation, by
@@ -44,7 +85,8 @@ pub fn album(artist: Option<&str>, title: &str) -> Result<Option<Known>> {
         if let Some(artist) = artist {
             query.push_str(&format!(" AND artist:{}", quoted(artist)));
         }
-        if let Some(known) = best(&search(&query)?, artist, title)? {
+        let query = [("query", query.as_str()), ("limit", "10")];
+        if let Some(known) = best(&get(Site::MusicBrainz, SEARCH, &query, None)?, artist, title)? {
             return Ok(Some(known));
         }
     }
@@ -52,7 +94,7 @@ pub fn album(artist: Option<&str>, title: &str) -> Result<Option<Known>> {
 }
 
 /// A title without "EP" or "LP" at its end, or what's in brackets there.
-fn plain_title(title: &str) -> &str {
+pub(crate) fn plain_title(title: &str) -> &str {
     let title = title.trim();
     for end in [" EP", " LP", " E.P.", " ep"] {
         if let Some(start) = title.strip_suffix(end) {
@@ -67,59 +109,76 @@ fn plain_title(title: &str) -> &str {
     title
 }
 
-/// When MusicBrainz turns requests away for a while, as it does when it has too much to do.
+/// When a site turns requests away for a while, as it does when it has too much to do.
 #[derive(Debug)]
-pub struct Busy;
+pub struct Busy(pub Site);
 
 impl std::fmt::Display for Busy {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        f.write_str("MusicBrainz is too busy right now. Try again in a minute.")
+        write!(f, "{} is too busy right now. Try again in a minute.", self.0.name())
     }
 }
 
 impl std::error::Error for Busy {}
 
-/// How often to ask while MusicBrainz is too busy, which takes about 20 seconds in all.
+/// How often to ask while a site is too busy, which takes about 20 seconds in all.
 const TRIES: u64 = 6;
 
-/// Asks, and again a little later while MusicBrainz is too busy, as it asks clients to. It says
-/// how long to wait, and Tycho waits a little longer each time.
-fn search(query: &str) -> Result<String> {
+/// Asks a site, and again a little later while it's too busy, as both ask clients to. They say
+/// how long to wait, and Tycho waits a little longer each time. Discogs needs a token.
+pub(crate) fn get(
+    site: Site,
+    url: &str,
+    query: &[(&str, &str)],
+    token: Option<&str>,
+) -> Result<String> {
     let agent: ureq::Agent =
         ureq::Agent::config_builder().http_status_as_error(false).build().into();
+    let name = site.name();
     for tries in 1..=TRIES {
-        wait_turn();
-        let mut answer = agent
-            .get(SEARCH)
+        wait_turn(site);
+        let mut request = agent
+            .get(url)
             .header("User-Agent", AGENT)
             .header("Accept", "application/json")
-            .query("query", query)
-            .query("limit", "10")
-            .call()
-            .context("MusicBrainz couldn't be reached")?;
-        let status = answer.status().as_u16();
-        match status {
+            .query_pairs(query.iter().copied());
+        if let Some(token) = token {
+            request = request.header("Authorization", format!("Discogs token={token}"));
+        }
+        let mut answer = request.call().with_context(|| format!("{name} couldn't be reached"))?;
+        match answer.status().as_u16() {
             200 => return Ok(answer.body_mut().read_to_string()?),
-            503 if tries < TRIES => {
+            // MusicBrainz says it with 503, Discogs with 429.
+            429 | 503 if tries < TRIES => {
                 let asked = answer.headers().get("retry-after");
                 let asked = asked.and_then(|value| value.to_str().ok()?.trim().parse().ok());
                 thread::sleep(Duration::from_secs(asked.unwrap_or(1).max(1) + tries));
             }
-            503 => break,
-            status => anyhow::bail!("MusicBrainz answered with an error ({status})"),
+            429 | 503 => break,
+            401 | 403 if token.is_some() => {
+                anyhow::bail!(
+                    "{name} didn’t take the token. Check it was copied whole, or make a new one."
+                )
+            }
+            status => anyhow::bail!("{name} answered with an error ({status})"),
         }
     }
-    Err(Busy.into())
+    Err(Busy(site).into())
 }
 
-/// No sooner than a second after the last one.
-fn wait_turn() {
-    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
-    let mut last = LAST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+/// No sooner after the last request to the same site than it asks for.
+fn wait_turn(site: Site) {
+    static MUSICBRAINZ: Mutex<Option<Instant>> = Mutex::new(None);
+    static DISCOGS: Mutex<Option<Instant>> = Mutex::new(None);
+    let last = match site {
+        Site::MusicBrainz => &MUSICBRAINZ,
+        Site::Discogs => &DISCOGS,
+    };
+    let mut last = last.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(at) = *last {
         let since = at.elapsed();
-        if since < APART {
-            thread::sleep(APART - since);
+        if since < site.apart() {
+            thread::sleep(site.apart() - since);
         }
     }
     *last = Some(Instant::now());
@@ -166,6 +225,7 @@ fn best(body: &str, artist: Option<&str>, title: &str) -> Result<Option<Known>> 
     let year = |group: &Group| group.first.get(..4).and_then(|year| year.parse::<u16>().ok());
     let first = matching.min_by_key(|group| year(group).unwrap_or(u16::MAX));
     Ok(first.map(|group| Known {
+        site: Site::MusicBrainz,
         year: year(&group),
         artist: group
             .credit
@@ -175,6 +235,7 @@ fn best(body: &str, artist: Option<&str>, title: &str) -> Result<Option<Known>> 
             .join(", "),
         title: group.title,
         id: group.id,
+        matched: None,
     }))
 }
 

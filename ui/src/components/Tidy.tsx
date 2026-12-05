@@ -2,6 +2,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  ExternalLink,
   FileCheck,
   Globe,
   HardDriveDownload,
@@ -9,7 +10,7 @@ import {
   Pencil,
   Undo2,
 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 
 import {
   api,
@@ -33,6 +34,7 @@ import { Cover } from './Cover'
 const KINDS: Record<Gap['kind'], string> = {
   noYear: 'No year',
   spellings: 'Spelled more than one way',
+  artist: 'Another artist',
   years: 'Years disagree',
   noTitles: 'No titles',
   numberedTitles: 'Numbers in titles',
@@ -68,6 +70,8 @@ export function TidyPage({
   /** The gap being looked up online, and the one waiting for a yes to that. */
   const [looking, setLooking] = useState<string | null>(null)
   const [asking, setAsking] = useState<string | null>(null)
+  /** Whether Discogs's token is being given, and for which gap, to look it up right after. */
+  const [addingDiscogs, setAddingDiscogs] = useState<{ key: string | null } | null>(null)
   /** Why the last lookup didn't work, for the gap it was for. */
   const [failed, setFailed] = useState<{ key: string; why: string } | null>(null)
   const tried = useRef(new Set<string>())
@@ -114,10 +118,13 @@ export function TidyPage({
           places={places}
           sky={sky}
           lookups={tidy.lookups}
+          discogs={tidy.discogs}
           isLooking={looking === gap.key}
           lookupFailed={failed?.key === gap.key ? failed.why : null}
           onLookUp={() => (tidy.lookups ? lookUp(gap.key, true) : setAsking(gap.key))}
           onLookUpByItself={() => lookUp(gap.key)}
+          onSearch={(on) => run(() => api.searchFor(gap.key, on))}
+          onAddDiscogs={() => setAddingDiscogs({ key: gap.key })}
           onOpen={onOpen}
           onAccept={(value) => run(() => api.acceptGap(gap.key, value))}
           onSkip={() => run(() => api.skipGap(gap.key).then(onChange))}
@@ -150,15 +157,32 @@ export function TidyPage({
 
       {tidy.lookups && (
         <p className="mt-3 max-w-2xl text-[13px] text-muted-foreground">
-          When your files don’t say, Tycho looks albums up at MusicBrainz.{' '}
-          <button
-            type="button"
-            onClick={() => run(() => api.allowLookups(false).then(onChange))}
-            className="rounded underline underline-offset-3 outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-          >
+          When your files don’t say, Tycho looks albums up at MusicBrainz
+          {tidy.discogs && ' and Discogs'}.{' '}
+          {tidy.discogs ? (
+            <TextButton onClick={() => run(() => api.setDiscogs(null).then(onChange))}>
+              Forget Discogs
+            </TextButton>
+          ) : (
+            <TextButton onClick={() => setAddingDiscogs({ key: null })}>Ask Discogs too</TextButton>
+          )}
+          {' · '}
+          <TextButton onClick={() => run(() => api.allowLookups(false).then(onChange))}>
             Stop that
-          </button>
+          </TextButton>
         </p>
+      )}
+
+      {addingDiscogs && (
+        <AddDiscogs
+          onAdded={() => {
+            const { key } = addingDiscogs
+            setAddingDiscogs(null)
+            onChange()
+            if (key) lookUp(key, true)
+          }}
+          onCancel={() => setAddingDiscogs(null)}
+        />
       )}
 
       {asking && (
@@ -190,10 +214,13 @@ function Question({
   places,
   sky,
   lookups,
+  discogs,
   isLooking,
   lookupFailed,
   onLookUp,
   onLookUpByItself,
+  onSearch,
+  onAddDiscogs,
   onOpen,
   onAccept,
   onSkip,
@@ -203,6 +230,8 @@ function Question({
   sky: Sky
   /** Whether things may be looked up online, so it happens by itself. */
   lookups: boolean
+  /** Whether Discogs is asked too. */
+  discogs: boolean
   isLooking: boolean
   /** Why looking it up didn't work, if it didn't. */
   lookupFailed: string | null
@@ -210,6 +239,9 @@ function Question({
   onLookUp: () => void
   /** Once it's allowed, as soon as it comes up. */
   onLookUpByItself: () => void
+  /** Opens a search for it in the browser. */
+  onSearch: (on: 'discogs' | 'web') => void
+  onAddDiscogs: () => void
   onOpen: (album: number) => void
   onAccept: (value: string | null) => void
   onSkip: () => void
@@ -279,7 +311,7 @@ function Question({
         (isLooking ? (
           <p className="mt-2 flex items-center gap-2 text-data">
             <LoaderCircle className="size-4 animate-spin" />
-            Looking it up at MusicBrainz…
+            Looking it up online…
           </p>
         ) : (
           <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
@@ -290,6 +322,27 @@ function Question({
             {lookupFailed && <span className="text-warning">{lookupFailed}</span>}
           </div>
         ))}
+      {gap.kind === 'noYear' && gap.suggestion === null && !isLooking && (
+        <div className="mt-2.5 space-y-2">
+          {lookups && !discogs && !gap.canLookUp && (
+            <p className="text-[13px] text-muted-foreground">
+              Discogs knows many records MusicBrainz doesn’t.{' '}
+              <TextButton onClick={onAddDiscogs}>Ask Discogs too</TextButton>
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[13px] text-muted-foreground">Find out yourself</span>
+            <Button variant="outline" size="sm" onClick={() => onSearch('discogs')}>
+              <ExternalLink />
+              Search Discogs
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => onSearch('web')}>
+              <ExternalLink />
+              Search the web
+            </Button>
+          </div>
+        </div>
+      )}
 
       <div className="mt-4">
         {typing ? (
@@ -704,6 +757,98 @@ function Consent({ onAllow, onCancel }: { onAllow: () => void; onCancel: () => v
         <Button onClick={onAllow}>
           <Globe />
           Look things up
+        </Button>
+      </div>
+    </dialog>
+  )
+}
+
+/** A button that reads as a link, inside a sentence. */
+function TextButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="rounded underline underline-offset-3 outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+    >
+      {children}
+    </button>
+  )
+}
+
+/** Takes a token from someone's own Discogs account, after Discogs says it takes it. */
+function AddDiscogs({ onAdded, onCancel }: { onAdded: () => void; onCancel: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [token, setToken] = useState('')
+  const [checking, setChecking] = useState(false)
+  const [failed, setFailed] = useState<string | null>(null)
+  const input = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    dialog.current?.showModal()
+    // Where the token goes, not the link before it.
+    input.current?.focus()
+  }, [])
+  const add = () => {
+    if (token.trim() === '' || checking) return
+    setChecking(true)
+    setFailed(null)
+    api
+      .setDiscogs(token)
+      .then(onAdded, (e: unknown) => setFailed(String(e)))
+      .finally(() => setChecking(false))
+  }
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby="discogs"
+      onCancel={onCancel}
+      onKeyDown={(e) => e.key === 'Escape' && e.stopPropagation()}
+      className="m-auto w-[min(92vw,34rem)] rounded-xl border bg-popover p-6 text-foreground shadow-[0_24px_64px_rgb(0_0_0/0.6)] backdrop:bg-background/70 backdrop:backdrop-blur-[2px]"
+    >
+      <h2 id="discogs" className="text-xl">
+        Ask Discogs too?
+      </h2>
+      <div className="mt-3 space-y-2.5 text-muted-foreground">
+        <p>
+          <span className="text-foreground">Discogs</span> lists records MusicBrainz often doesn’t:
+          vinyl, EPs, DJ compilations. Tycho can find an album there by its songs, even when the
+          artist was tagged wrong.
+        </p>
+        <p>It needs a token from a free Discogs account:</p>
+        <ol className="list-decimal space-y-1 pl-5">
+          <li>Sign in at Discogs, or make an account.</li>
+          <li>
+            On its Developers page, choose{' '}
+            <span className="text-foreground">Generate new token</span>.{' '}
+            <TextButton onClick={() => void api.openDiscogsTokens()}>Open that page</TextButton>
+          </li>
+          <li>Copy the token, and paste it here.</li>
+        </ol>
+      </div>
+      <label className="mt-4 block">
+        <span className="mb-1.5 block text-[13px] text-muted-foreground">Your token</span>
+        <input
+          ref={input}
+          value={token}
+          onChange={(e) => setToken(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && add()}
+          autoComplete="off"
+          spellCheck={false}
+          className="h-10 w-full rounded-lg border bg-background px-3 font-mono text-sm caret-primary outline-none select-text focus:border-input focus:ring-3 focus:ring-ring/50"
+        />
+      </label>
+      {failed && <p className="mt-2 text-warning">{failed}</p>}
+      <p className="mt-3 text-[13px] text-muted-foreground">
+        Tycho sends Discogs an album’s title, its artist’s name, and the name of one of its songs.
+        The token stays on this PC, and Forget Discogs takes it away again.
+      </p>
+      <div className="mt-5 flex justify-end gap-2">
+        <Button variant="ghost" onClick={onCancel}>
+          Not now
+        </Button>
+        <Button onClick={add} disabled={token.trim() === '' || checking}>
+          {checking ? <LoaderCircle className="animate-spin" /> : <Check />}
+          {checking ? 'Checking…' : 'Use this token'}
         </Button>
       </div>
     </dialog>

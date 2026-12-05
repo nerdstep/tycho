@@ -126,8 +126,12 @@ _Avoid_: Error, problem, issue
 What Tycho thinks fills a gap, and why: "8 of 10 songs say 1993."
 
 **Lookup**:
-Asking MusicBrainz what the library can't say, such as when an album came out. Only after one yes, and only with the names of the album and artist.
+Asking MusicBrainz, and Discogs once someone has given Tycho a token for it, what the library can't say, such as when an album came out. Only after one yes, and only with names: the album's, the artist's, and for Discogs, one of its songs'.
 _Avoid_: Search, sync
+
+**Search for it yourself**:
+Opening a search for an album in someone's own browser, at Discogs or on the web, when no lookup knows it. Tycho sends nothing itself.
+_Avoid_: Lookup
 
 **Fix**:
 A change to what a file's tags say, decided in Tycho. It's shown in Tycho straight away, while the file stays as it was until the fix is applied.

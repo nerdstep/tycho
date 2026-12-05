@@ -305,7 +305,7 @@ fn stats(db: &Db) -> Result<()> {
 
 fn gaps(db: &Db) -> Result<()> {
     let library = Library::new(db.songs()?);
-    let gaps = tycho_core::tidy::gaps(&library, &db.skips()?);
+    let gaps = tycho_core::tidy::gaps(&library, &db.skips()?, &Default::default());
     let mut kinds = BTreeMap::<String, usize>::new();
     for gap in &gaps {
         *kinds.entry(format!("{:?}", gap.kind)).or_default() += 1;

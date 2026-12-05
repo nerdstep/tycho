@@ -13,12 +13,12 @@ use anyhow::{Context, Result};
 use serde::Serialize;
 use tauri::{AppHandle, State};
 use tycho_core::{
-    Fix,
-    lookup::{self, Known},
-    tidy::{self, Change, Field, Gap},
+    Fix, discogs,
+    lookup::{self, Answer, Site},
+    tidy::{self, Change, Field, Gap, Looked},
 };
 
-use crate::{Tycho, library};
+use crate::{Tycho, desktop, library};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -29,38 +29,52 @@ pub struct TidyView {
     decisions: Vec<DecisionView>,
     /// Whether things may be looked up online.
     lookups: bool,
+    /// Whether Discogs has a token, so it's asked too.
+    discogs: bool,
 }
 
-/// Whether someone said yes to looking things up online, and what was found, by gap.
+/// Whether someone said yes to looking things up online, Discogs's token if they gave one, and
+/// what was found, by album.
 pub struct Lookups {
     allowed: AtomicBool,
-    found: Mutex<HashMap<String, Option<Known>>>,
+    discogs: Mutex<Option<String>>,
+    found: Mutex<HashMap<String, Vec<Answer>>>,
 }
 
 impl Lookups {
-    pub fn new(allowed: bool) -> Self {
-        Self { allowed: AtomicBool::new(allowed), found: Mutex::default() }
+    pub fn new(allowed: bool, discogs: Option<String>) -> Self {
+        Self {
+            allowed: AtomicBool::new(allowed),
+            discogs: Mutex::new(discogs),
+            found: Mutex::default(),
+        }
     }
 
     pub fn allowed(&self) -> bool {
         self.allowed.load(Ordering::Relaxed)
     }
 
-    fn found(&self) -> std::sync::MutexGuard<'_, HashMap<String, Option<Known>>> {
+    pub fn discogs(&self) -> Option<String> {
+        self.discogs.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    fn found(&self) -> std::sync::MutexGuard<'_, HashMap<String, Vec<Answer>>> {
         self.found.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The sites that can be asked, in the order they are.
+    fn sites(&self) -> Vec<Site> {
+        let mut sites = vec![Site::MusicBrainz];
+        sites.extend(self.discogs().map(|_| Site::Discogs));
+        sites
     }
 }
 
 /// The gaps, with what was looked up for them.
 fn gaps(tycho: &Tycho) -> Result<Vec<Gap>> {
-    let mut gaps = tidy::gaps(&tycho.library(), &tycho.open_db()?.skips()?);
-    let found = tycho.lookups.found();
-    for gap in &mut gaps {
-        if let Some(known) = found.get(&gap.key) {
-            tidy::looked_up(gap, known.as_ref());
-        }
-    }
-    Ok(gaps)
+    let skips = tycho.open_db()?.skips()?;
+    let looked = Looked { answers: tycho.lookups.found().clone(), sites: tycho.lookups.sites() };
+    Ok(tidy::gaps(&tycho.library(), &skips, &looked))
 }
 
 /// One decision, which made fixes to one or more files.
@@ -94,7 +108,12 @@ fn view(tycho: &Tycho) -> Result<TidyView> {
             }),
         }
     }
-    Ok(TidyView { gaps, decisions, lookups: tycho.lookups.allowed() })
+    Ok(TidyView {
+        gaps,
+        decisions,
+        lookups: tycho.lookups.allowed(),
+        discogs: tycho.lookups.discogs().is_some(),
+    })
 }
 
 fn the(tycho: &Tycho, key: &str) -> Result<Gap> {
@@ -109,25 +128,102 @@ pub fn allow_lookups(tycho: State<'_, Tycho>, allowed: bool) {
     tycho.save_settings();
 }
 
-/// Looks a gap's album up at MusicBrainz, if that's allowed, and says what was found.
+/// Gives Discogs's token, after seeing that Discogs takes it, or forgets it. It's kept.
+#[tauri::command(async)]
+pub fn set_discogs(tycho: State<'_, Tycho>, token: Option<String>) -> Result<(), String> {
+    let set = || -> Result<()> {
+        let token = token.map(|token| token.trim().to_owned()).filter(|token| !token.is_empty());
+        if let Some(token) = &token {
+            discogs::check(token)?;
+        }
+        *tycho.lookups.discogs.lock().unwrap_or_else(PoisonError::into_inner) = token;
+        tycho.save_settings();
+        Ok(())
+    };
+    set().map_err(|e| format!("{e:#}"))
+}
+
+/// The album a gap is about: its artist, unless it's a compilation, its title, and its songs'.
+fn album_of(tycho: &Tycho, gap: &Gap) -> Result<(String, Option<String>, String, Vec<String>)> {
+    let library = tycho.library();
+    let album = gap.album.and_then(|id| library.album(id)).context("No album")?;
+    let artist = (!album.is_compilation()).then(|| album.artist.clone());
+    let songs = library.songs_of(album).filter_map(|song| song.tags.title.clone()).collect();
+    Ok((tidy::album_key(album), artist, album.title.clone(), songs))
+}
+
+/// Looks a gap's album up, if that's allowed, at each site that wasn't asked yet, until one says
+/// when it came out. What each says is kept until Tycho closes.
 #[tauri::command(async)]
 pub fn look_up(tycho: State<'_, Tycho>, key: String) -> Result<TidyView, String> {
     let look = || -> Result<TidyView> {
         anyhow::ensure!(tycho.lookups.allowed(), "Looking things up online isn’t allowed.");
         let gap = the(&tycho, &key)?;
         if gap.can_look_up {
-            let (artist, title) = {
-                let library = tycho.library();
-                let album = gap.album.and_then(|id| library.album(id)).context("No album")?;
-                let artist = (!album.is_compilation()).then(|| album.artist.clone());
-                (artist, album.title.clone())
-            };
-            let known = lookup::album(artist.as_deref(), &title)?;
-            tycho.lookups.found().insert(key, known);
+            let (album, artist, title, songs) = album_of(&tycho, &gap)?;
+            let songs: Vec<&str> = songs.iter().map(String::as_str).collect();
+            for site in tycho.lookups.sites() {
+                let asked = tycho
+                    .lookups
+                    .found()
+                    .get(&album)
+                    .is_some_and(|answers| answers.iter().any(|answer| answer.site == site));
+                if asked {
+                    continue;
+                }
+                let known = match site {
+                    Site::MusicBrainz => lookup::album(artist.as_deref(), &title)?,
+                    Site::Discogs => {
+                        let token = tycho.lookups.discogs().context("Discogs has no token.")?;
+                        discogs::album(&token, artist.as_deref(), &title, &songs)?
+                    }
+                };
+                let dated = known.as_ref().is_some_and(|known| known.year.is_some());
+                tycho
+                    .lookups
+                    .found()
+                    .entry(album.clone())
+                    .or_default()
+                    .push(Answer { site, known });
+                if dated {
+                    break;
+                }
+            }
         }
         view(&tycho)
     };
     look().map_err(|e| format!("{e:#}"))
+}
+
+/// Where someone can search for an album themselves.
+#[derive(serde::Deserialize, Clone, Copy)]
+#[serde(rename_all = "camelCase")]
+pub enum SearchOn {
+    Discogs,
+    Web,
+}
+
+/// Opens a search for a gap's album in the browser, where someone can find out for themselves.
+/// Tycho sends nothing.
+#[tauri::command(async)]
+pub fn search_for(tycho: State<'_, Tycho>, key: String, on: SearchOn) -> Result<(), String> {
+    let search = || -> Result<()> {
+        let gap = the(&tycho, &key)?;
+        let (_, artist, title, _) = album_of(&tycho, &gap)?;
+        let words = artist.map_or(title.clone(), |artist| format!("{artist} {title}"));
+        let at = match on {
+            SearchOn::Discogs => "https://www.discogs.com/search/?type=all&q=",
+            SearchOn::Web => "https://www.google.com/search?q=",
+        };
+        desktop::open_web(&format!("{at}{}", desktop::url_encoded(&words)))
+    };
+    search().map_err(|e| format!("{e:#}"))
+}
+
+/// Opens the page at Discogs where someone makes a token for Tycho.
+#[tauri::command(async)]
+pub fn open_discogs_tokens() -> Result<(), String> {
+    desktop::open_web("https://www.discogs.com/settings/developers").map_err(|e| format!("{e:#}"))
 }
 
 #[tauri::command(async)]

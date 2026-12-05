@@ -42,6 +42,7 @@ impl Tycho {
             panel: self.panel.is_on(),
             corner: self.panel.corner(),
             lookups: self.lookups.allowed(),
+            discogs: self.lookups.discogs(),
         };
         if let Err(e) = store::save(&self.folder.join(SETTINGS), &settings) {
             eprintln!("saving the settings failed: {e:#}");
@@ -66,11 +67,14 @@ struct Settings {
     corner: Corner,
     /// Whether things may be looked up online, which needs a yes first.
     lookups: bool,
+    /// The token someone made at Discogs for Tycho, so Discogs is asked too.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    discogs: Option<String>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { volume: 0.6, panel: false, corner: Corner::default(), lookups: false }
+        Self { volume: 0.6, panel: false, corner: Corner::default(), lookups: false, discogs: None }
     }
 }
 
@@ -126,6 +130,9 @@ pub fn run() {
             tidy::apply_fixes,
             tidy::allow_lookups,
             tidy::look_up,
+            tidy::set_discogs,
+            tidy::search_for,
+            tidy::open_discogs_tokens,
         ])
         .setup(move |app| {
             let folder = match test_folder {
@@ -146,7 +153,7 @@ pub fn run() {
                 scans: Default::default(),
                 signal: Default::default(),
                 panel: panel::DesktopPanel::new(settings.corner),
-                lookups: tidy::Lookups::new(settings.lookups),
+                lookups: tidy::Lookups::new(settings.lookups, settings.discogs),
                 deck,
             });
             if settings.panel
