@@ -151,6 +151,7 @@ export function App() {
               <Albums
                 albums={library.albums}
                 signal={signal}
+                signalInPlayer={!songs.current}
                 sky={sky}
                 playing={songs.current?.album}
                 hidden={view !== 'albums' || album !== undefined || matches !== null}
@@ -215,7 +216,7 @@ export function App() {
                 Find music
               </Button>
             </div>
-            <Player songs={songs} places={places} sky={sky} onOpen={open} />
+            <Player songs={songs} places={places} sky={sky} signal={signal} onOpen={open} />
           </aside>
         )}
       </div>

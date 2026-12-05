@@ -38,6 +38,7 @@ function groupOf(album: Album, sort: Sort) {
 export const Albums = memo(function Albums({
   albums,
   signal,
+  signalInPlayer,
   sky,
   playing,
   hidden,
@@ -46,6 +47,8 @@ export const Albums = memo(function Albums({
   /** By artist and year. */
   albums: Album[]
   signal: Signal | null
+  /** The player offers the signal while nothing plays, so a wide window needn't here. */
+  signalInPlayer: boolean
   sky: Sky
   /** The album that's playing. */
   playing: number | null | undefined
@@ -91,7 +94,15 @@ export const Albums = memo(function Albums({
         ref={scroller}
         className="min-w-0 flex-1 overflow-y-auto pt-1 pr-2 pb-6 pl-3 [scrollbar-gutter:stable] wide:pl-5"
       >
-        {offered && <SignalCard album={offered} reason={signal.reason} sky={sky} onOpen={onOpen} />}
+        {offered && (
+          <SignalCard
+            album={offered}
+            reason={signal.reason}
+            sky={sky}
+            onOpen={onOpen}
+            className={signalInPlayer ? 'wide:hidden' : undefined}
+          />
+        )}
         <div className="mb-3.5 flex flex-wrap items-center gap-x-4 gap-y-1.5">
           <h1 className="mr-auto text-xl">
             {count(shown.length, 'album')}

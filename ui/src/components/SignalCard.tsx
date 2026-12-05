@@ -4,6 +4,7 @@ import { api, type Album } from '@/api'
 import { Button } from '@/components/ui/button'
 import { smallCover } from '@/lib/covers'
 import { useRun, type Sky } from '@/lib/state'
+import { cn } from '@/lib/utils'
 
 import { Cover } from './Cover'
 import { IconButton } from './IconButton'
@@ -14,17 +15,22 @@ export function SignalCard({
   reason,
   sky,
   onOpen,
+  className,
 }: {
   album: Album
   reason: string
   sky: Sky
   onOpen: (album: number) => void
+  className?: string
 }) {
   const run = useRun()
   return (
     <section
       aria-labelledby="signal"
-      className="relative mb-5 grid grid-cols-[5.25rem_minmax(0,1fr)] gap-x-3.5 gap-y-3 rounded-xl border bg-card p-3.5 wide:grid-cols-[8rem_minmax(0,1fr)] wide:gap-x-4.5"
+      className={cn(
+        'relative mb-5 grid grid-cols-[5.25rem_minmax(0,1fr)] gap-x-3.5 gap-y-3 rounded-xl border bg-card p-3.5 wide:grid-cols-[8rem_minmax(0,1fr)] wide:gap-x-4.5',
+        className,
+      )}
     >
       <Cover
         src={smallCover(album.id)}

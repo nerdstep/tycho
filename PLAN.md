@@ -34,7 +34,7 @@ Status: 4 December 2026. Tycho is a desktop app with a window, a tray icon and m
 - A charted star never becomes uncharted again. It only fades.
 - A skip isn't a verdict. Only an explicit choice (keep, rest, retire) is.
 
-**The daily signal.** Once a day Tycho offers one forgotten album and says why: "From 2008. Uncharted. You have 3 more by them." It can be played, swapped, dismissed or ignored. It waits at the top of the window and in the panel, and never sends a notification.
+**The daily signal.** Once a day Tycho offers one forgotten album and says why: "From 2008. Uncharted. You have 3 more by them." It can be played, swapped, dismissed or ignored. While nothing plays, it waits in the player, laid out like what's playing, and in the panel. While something plays, it's at the top of the albums instead. In the star field, it calls out with orange rings. It never sends a notification.
 
 - **Which albums:** uncharted or fading ones with 4 to 60 songs and 15 minutes to 3 hours of music.
 - **Which one:** a random artist first, and then one of their albums. Otherwise those with many albums would come up all the time. An album isn't offered again for 90 days, nor its artist for the next 7 signals, unless there's nothing else.

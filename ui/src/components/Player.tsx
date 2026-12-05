@@ -1,10 +1,11 @@
-import { Pause, Play, SkipBack, SkipForward, Volume2 } from 'lucide-react'
+import { Pause, Play, RefreshCw, SkipBack, SkipForward, Volume2, X } from 'lucide-react'
 import { useState } from 'react'
 
-import { api, type Item, type Progress, type Songs } from '@/api'
+import { api, type Album, type Item, type Progress, type Signal, type Songs } from '@/api'
+import { Button } from '@/components/ui/button'
 import { largeCover } from '@/lib/covers'
 import { clock } from '@/lib/format'
-import { ago } from '@/lib/stars'
+import { ago, albumBrightness } from '@/lib/stars'
 import { useProgress, useRun, type Places, type Sky } from '@/lib/state'
 
 import { Cover } from './Cover'
@@ -21,16 +22,20 @@ export function Player({
   songs,
   places,
   sky,
+  signal,
   onOpen,
 }: {
   songs: Songs
   places: Places
   sky: Sky
+  /** Today's, unless it was answered, which is offered while nothing plays. */
+  signal: Signal | null
   onOpen: (album: number) => void
 }) {
   const progress = useProgress()
   const run = useRun()
   const { current } = songs
+  const offered = signal ? places.get(signal.album)?.album : undefined
   return (
     <div className="player flex min-h-0 flex-1 flex-col">
       <div className="px-4">
@@ -44,6 +49,8 @@ export function Player({
             sky={sky}
             onOpen={onOpen}
           />
+        ) : offered ? (
+          <Offered album={offered} reason={signal?.reason ?? ''} sky={sky} onOpen={onOpen} />
         ) : (
           <p className="py-16 text-center text-muted-foreground">
             Nothing is playing. Pick an album, or shuffle.
@@ -60,6 +67,67 @@ export function Player({
       </div>
       <UpNext songs={songs} sky={sky} />
     </div>
+  )
+}
+
+/** Today's signal, while nothing plays, laid out like what's playing. */
+function Offered({
+  album,
+  reason,
+  sky,
+  onOpen,
+}: {
+  album: Album
+  reason: string
+  sky: Sky
+  onOpen: (album: number) => void
+}) {
+  const run = useRun()
+  return (
+    <section aria-labelledby="offered">
+      <Cover
+        src={largeCover(album.id)}
+        album={album}
+        sky={sky}
+        lit={albumBrightness(album, sky.heard, sky.now)}
+        className="mx-auto mb-3.5 w-full max-w-[min(100%,38vh)] short:max-w-[24vh]"
+      />
+      <div className="flex items-center justify-between gap-2">
+        <h2 id="offered" className="font-sans text-[13px] text-muted-foreground">
+          Today’s signal
+        </h2>
+        <IconButton
+          icon={X}
+          label="Not today"
+          size="icon-sm"
+          className="-mr-1.5"
+          onClick={() => run(api.dismissSignal)}
+        />
+      </div>
+      <div className="select-text">
+        <button
+          type="button"
+          onClick={() => onOpen(album.id)}
+          className="block max-w-full rounded text-left outline-none hover:underline hover:underline-offset-3 focus-visible:ring-3 focus-visible:ring-ring/50"
+        >
+          <span className="line-clamp-2 font-heading text-[19px] leading-snug font-medium">
+            {album.title}
+          </span>
+        </button>
+        <p className="truncate text-muted-foreground">{album.artist}</p>
+        <p className="mt-1 text-[13px] text-muted-foreground">{reason}</p>
+      </div>
+      <div className="mt-3.5 mb-3.5 flex flex-wrap gap-2">
+        <Button onClick={() => run(() => api.play(album.songs.map((song) => song.id)))}>
+          <Play className="fill-current" />
+          Play
+        </Button>
+        <Button variant="outline" onClick={() => run(api.swapSignal)}>
+          <RefreshCw />
+          Another one
+        </Button>
+      </div>
+    </section>
   )
 }
 
