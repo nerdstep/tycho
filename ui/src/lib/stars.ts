@@ -51,7 +51,7 @@ export function ago(at: number, now: number) {
 type Point = [x: number, y: number]
 
 /** The same numbers every time, for the same seed. */
-function random(seed: number) {
+export function random(seed: number) {
   let state = Math.imul(seed, 97) + 13
   return () => {
     state = (state + 0x6d2b79f5) | 0

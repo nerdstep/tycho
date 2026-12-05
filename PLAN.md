@@ -4,7 +4,7 @@ A small Windows music player for rediscovering a collection you already own. Eve
 
 Named after Tycho Station in *The Expanse*, and Tycho Brahe, the astronomer who cataloged about a thousand stars by eye.
 
-Status: 4 December 2026. Tycho is a desktop app with a window, a tray icon and media keys. It offers one forgotten album a day, and has a panel on the desktop that docks to ROCI's overlay. It has no star field yet. This replaces `tycho-plan.html`, which described a YouTube Music client.
+Status: 4 December 2026. Tycho is a desktop app with a window, a tray icon and media keys. It offers one forgotten album a day, has a panel on the desktop that docks to ROCI's overlay, and shows the whole library as a star field. This replaces `tycho-plan.html`, which described a YouTube Music client.
 
 [GLOSSARY.md](GLOSSARY.md) has the words used here, in the code and on screen.
 
@@ -114,7 +114,7 @@ A Rust library (`core/`), a Tauri 2 app (`src-tauri/`) and a React UI (`ui/`), a
 - **Covers:** from the first songs of an album, or a picture in its folder. Small ones are kept in the data folder. Those of playing songs are made each time.
 - **Unreadable files:** after someone asks for a scan, the window lists them with the reason and a way to show each in Explorer. Deleting is up to them, and Tycho looks again when they come back.
 - **Damaged files:** they play as far as they go. Where seeking fails, the file is decoded up to that point instead. Of the 5,161 playable files, 7 end well before their tags say.
-- **Window:** where music is found and played. It's created when opened and destroyed when closed, and playback carries on from the tray. The star field becomes another view in it.
+- **Window:** where music is found and played. It's created when opened and destroyed when closed, and playback carries on from the tray. The library is shown as albums or as the star field.
 - **Panel:** a small native window on the desktop. It's drawn directly, not a web page.
 - **Windows:** media keys and the system media controls. They need a window, and Tycho's own comes and goes, so there's a second one that's never shown.
 
@@ -131,6 +131,22 @@ It uses ROCI's dark palette and fonts. As there, orange means "press this" and c
 - **Brightness** starts at full, and loses about two thirds of the way to its lowest, 35%, over 40 days. An uncharted cover has half its brightness, which could become a setting if people ask for one.
 
 It has no playlists, tag editing, equalizer, skins or settings screen.
+
+### The star field
+
+The whole library on one round chart, like a planisphere. A button next to the search box switches between it and the albums, and the window remembers which.
+
+- **Every track is a star,** and copies share one. Uncharted ones are faint dust, in two shades so it isn't flat. Charted ones glow as bright as they are, and those heard in about the last week shine with four points.
+- **Out from the middle is time:** a ring per decade, from the oldest year most of the music is from (the earliest 2% are pulled in) to the newest at the rim. Albums without a year are inside the hub.
+- **Around it are regions,** one per family of genres, in an order where neighbors sound alike: rock, punk, metal, electronic, hip hop, reggae, pop & soul, roots, classical, soundtrack and other. Genre tags are sorted into them by parts of their names (`core/src/region.rs`). A region is wider for more tracks, but less than in proportion, and never narrower than 6°. A gap at the top holds the years.
+- **Inside a region, artists are in alphabetical order,** so an artist's albums line up from the middle outward. A compilation gets a place of its own.
+- **Each album is a constellation,** the same one its tile shows without a cover. Constellations open up when zoomed in.
+- **The rim** has a tick for each artist, lit if anything by them is charted, and an arc per region showing how much of it is charted, with the count.
+- **What's marked:** the playing star with cyan sights and its constellation drawn, today's signal with orange rings going out, and the album under the mouse with its artist's other albums joined in order. A star flares when it's charted.
+- **Moving around:** the wheel zooms toward the mouse, dragging moves, and double-clicking zooms in. Arrow keys, plus, minus and 0 do the same. Names of albums appear when zoomed in, the brightest first, as many as fit.
+- **Clicking a star** picks its album: a card shows how much of it is charted, with buttons to play it or see its tracks.
+- **It opens with a sweep** around the dial, once per window, unless the system asks for less motion.
+- **Cost:** it's drawn on two canvases. The sky is drawn again only when it changes or moves, and the front one 20 times a second while the signal or a playing star is in it. That's about 2 to 3% of one core, and nothing while the window is closed, hidden, or showing albums.
 
 ### The panel
 
@@ -162,7 +178,7 @@ Done when it's the player used every day.
 
 ### 2. Chart
 
-- [ ] The star field in the window, borrowing from StarTune's
+- [x] The star field in the window, borrowing from StarTune's
 - [ ] Keep, rest and retire
 - [ ] Fading, tuned against real history
 - [ ] The time dial
@@ -181,4 +197,4 @@ Done when it's the player used every day.
 ## Open questions
 
 - How fast should a star fade? Start with a guess, and change it once there's some history.
-- What does the star field plot? Year against artist or genre works from the tags alone. Sound has to wait for milestone 3.
+- Should the star field show the map by sound from milestone 3 as another layout, or replace the regions?

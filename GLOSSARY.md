@@ -74,8 +74,12 @@ _Avoid_: Stale
 What's drawn for an album without a cover, with one star for each song.
 
 **Star field**:
-The view of the whole library as stars. Not built yet.
+The view of the whole library as stars, on a round chart: the oldest music in the middle, the newest at the rim, and a region for each family of genres around it. Each album is a constellation.
 _Avoid_: Map, galaxy
+
+**Region**:
+A slice of the star field for a family of genres, such as rock or electronic. An album is in the region most of its songs are in.
+_Avoid_: Sector, genre (that's a tag, of which a region has many)
 
 ## Rediscovering
 

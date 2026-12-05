@@ -10,6 +10,7 @@ pub mod panel;
 pub mod player;
 mod queue;
 mod recorder;
+mod region;
 mod scan;
 pub mod signal;
 mod source;
@@ -21,6 +22,7 @@ pub use deck::{Change, Deck, State};
 pub use library::{Album, Library, Matches};
 pub use queue::Queue;
 pub use recorder::Recorder;
+pub use region::Region;
 pub use scan::{Scan, scan};
 pub use source::Source;
 

@@ -1,0 +1,400 @@
+import { LocateFixed, Minus, Play, Plus, X } from 'lucide-react'
+import {
+  memo,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent,
+} from 'react'
+
+import { api, type Album, type Item, type Signal } from '@/api'
+import { Button } from '@/components/ui/button'
+import { smallCover } from '@/lib/covers'
+import { number } from '@/lib/format'
+import { REGIONS, chart as layout } from '@/lib/sky'
+import { SkyCanvas } from '@/lib/skyCanvas'
+import { ago, albumBrightness, chartedOf } from '@/lib/stars'
+import { useRun, type Sky } from '@/lib/state'
+import { cn } from '@/lib/utils'
+
+import { Cover } from './Cover'
+import { IconButton } from './IconButton'
+import { SPARK, StarRow } from './Stars'
+
+/** The whole library as stars. */
+export const StarField = memo(function StarField({
+  albums,
+  sky,
+  signal,
+  current,
+  hidden,
+  onOpen,
+}: {
+  albums: Album[]
+  sky: Sky
+  signal: Signal | null
+  current: Item | null
+  /** It stays where it was moved to. */
+  hidden: boolean
+  onOpen: (album: number) => void
+}) {
+  const chart = useMemo(() => layout(albums), [albums])
+  const where = useMemo(
+    () => ({
+      stars: new Map(chart.stars.map((star, i) => [star.track, i])),
+      places: new Map(chart.albums.map((placed, i) => [placed.album.id, i])),
+    }),
+    [chart],
+  )
+  const [canvas] = useState(() => new SkyCanvas())
+  const box = useRef<HTMLDivElement>(null)
+  const [size, setSize] = useState({ w: 0, h: 0 })
+  /** The star under the mouse, and where it is. */
+  const [pointed, setPointed] = useState<{ star: number; x: number; y: number } | null>(null)
+  const [chosenId, setChosen] = useState<number | null>(null)
+  const [moved, setMoved] = useState(false)
+
+  // Both can be gone once the library changes.
+  const hover = pointed && pointed.star < chart.stars.length ? pointed : null
+  const chosen = chosenId === null ? null : (where.places.get(chosenId) ?? null)
+  const playing = current ? (where.stars.get(current.track) ?? null) : null
+  const signalled = signal ? (where.places.get(signal.album) ?? null) : null
+
+  useEffect(() => {
+    const marks = { playing, signal: signalled, hover: hover?.star ?? null, chosen }
+    canvas.show(chart, sky, marks, hidden)
+  }, [canvas, chart, sky, hidden, playing, signalled, hover?.star, chosen])
+
+  // A star just charted flares up.
+  const before = useRef(sky.heard)
+  useEffect(() => {
+    const was = before.current
+    before.current = sky.heard
+    if (was === sky.heard || was.size === 0) return
+    for (const [track, at] of sky.heard) {
+      const star = where.stars.get(track)
+      if (star !== undefined && was.get(track) !== at) canvas.flare(star)
+    }
+  }, [canvas, sky.heard, where])
+
+  useEffect(() => {
+    const element = box.current
+    if (!element) return undefined
+    canvas.attach(
+      element.querySelector('canvas[data-layer=base]'),
+      element.querySelector('canvas[data-layer=over]'),
+    )
+    const watch = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect
+      setSize({ w: Math.round(width), h: Math.round(height) })
+      canvas.resize(Math.round(width), Math.round(height))
+    })
+    watch.observe(element)
+    const onShow = () => canvas.kick()
+    document.addEventListener('visibilitychange', onShow)
+    // Text on the canvas needs the fonts.
+    void document.fonts.ready.then(() => canvas.redraw())
+    // The wheel has to be able to stop the page from scrolling.
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault()
+      const r = element.getBoundingClientRect()
+      canvas.zoom(Math.exp(-e.deltaY * 0.0016), { x: e.clientX - r.left, y: e.clientY - r.top })
+      setPointed(null)
+      setMoved(true)
+    }
+    element.addEventListener('wheel', onWheel, { passive: false })
+    return () => {
+      watch.disconnect()
+      document.removeEventListener('visibilitychange', onShow)
+      element.removeEventListener('wheel', onWheel)
+      canvas.stop()
+    }
+  }, [canvas])
+
+  const zoom = (factor: number) => {
+    canvas.zoom(factor)
+    setPointed(null)
+    setMoved(true)
+  }
+  const pan = (dx: number, dy: number) => {
+    canvas.pan(dx, dy)
+    setPointed(null)
+  }
+
+  const drag = useRef<{ x: number; y: number; far: number } | null>(null)
+  const pick = (e: PointerEvent) => {
+    const r = e.currentTarget.getBoundingClientRect()
+    const star = canvas.starAt(e.clientX - r.left, e.clientY - r.top)
+    const at = star === null ? null : canvas.placeOf(star)
+    return star === null || !at ? null : { star, ...at }
+  }
+
+  const hovered = hover ? chart.stars[hover.star] : null
+  const hoveredAlbum = hovered ? chart.albums[hovered.album].album : null
+  const chosenAlbum = chosen === null ? null : chart.albums[chosen].album
+  const charted = useMemo(
+    () => chart.stars.filter((star) => sky.heard.has(star.track)).length,
+    [chart, sky],
+  )
+
+  return (
+    <div className={cn('relative min-h-0 flex-1 overflow-hidden', hidden && 'hidden')}>
+      {/* A canvas can't have buttons for its stars. The keys below stand in for them. */}
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
+      <div
+        ref={box}
+        // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+        tabIndex={0}
+        role="application"
+        aria-roledescription="star field"
+        aria-label={`Star field of ${number(chart.stars.length)} tracks, ${number(charted)} charted. The oldest music is in the middle, the newest at the rim, and each family of genres has its own region. Arrow keys move, plus and minus zoom, 0 goes back.`}
+        className={cn(
+          'absolute inset-0 touch-none outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset',
+          !hover ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
+        )}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return
+          drag.current = { x: e.clientX, y: e.clientY, far: 0 }
+          e.currentTarget.setPointerCapture(e.pointerId)
+        }}
+        onPointerMove={(e) => {
+          const held = drag.current
+          if (held) {
+            const [dx, dy] = [e.clientX - held.x, e.clientY - held.y]
+            held.far += Math.abs(dx) + Math.abs(dy)
+            Object.assign(held, { x: e.clientX, y: e.clientY })
+            if (held.far > 4) {
+              canvas.pan(dx, dy, true)
+              setPointed(null)
+              setMoved(true)
+              return
+            }
+          }
+          const next = pick(e)
+          if (next?.star !== hover?.star) setPointed(next)
+        }}
+        onPointerUp={(e) => {
+          const held = drag.current
+          drag.current = null
+          if (held && held.far <= 4) {
+            const picked = pick(e)
+            setChosen(picked && chart.albums[chart.stars[picked.star].album].album.id)
+          }
+        }}
+        onPointerLeave={() => setPointed(null)}
+        onDoubleClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect()
+          canvas.zoom(2.2, { x: e.clientX - r.left, y: e.clientY - r.top })
+          setMoved(true)
+        }}
+        onKeyDown={(e) => {
+          const step = 70
+          const keys: Record<string, () => void> = {
+            ArrowLeft: () => pan(step, 0),
+            ArrowRight: () => pan(-step, 0),
+            ArrowUp: () => pan(0, step),
+            ArrowDown: () => pan(0, -step),
+            '+': () => zoom(1.5),
+            '=': () => zoom(1.5),
+            '-': () => zoom(1 / 1.5),
+            '0': () => canvas.home(),
+            Enter: () => chosenAlbum && onOpen(chosenAlbum.id),
+          }
+          const act = keys[e.key]
+          if (act) {
+            e.preventDefault()
+            act()
+          } else if (e.key === 'Escape' && chosen !== null) {
+            e.stopPropagation()
+            setChosen(null)
+          }
+        }}
+      >
+        <canvas data-layer="base" className="absolute inset-0 size-full" />
+        <canvas data-layer="over" className="absolute inset-0 size-full" />
+      </div>
+
+      {hover && hovered && hoveredAlbum && (
+        <HoverCard
+          album={hoveredAlbum}
+          track={hovered.track}
+          song={hovered.song}
+          sky={sky}
+          style={{
+            top: Math.max(8, Math.min(size.h - 120, hover.y - 36)),
+            ...(hover.x < size.w - 300 ? { left: hover.x + 18 } : { right: size.w - hover.x + 18 }),
+          }}
+        />
+      )}
+
+      {chosenAlbum && (
+        <ChosenCard
+          album={chosenAlbum}
+          sky={sky}
+          onOpen={() => onOpen(chosenAlbum.id)}
+          onClose={() => setChosen(null)}
+        />
+      )}
+
+      <Legend charted={charted} total={chart.stars.length} hint={!moved} />
+
+      <div className="absolute right-3 bottom-3 flex flex-col rounded-lg border bg-background/80 p-0.5 backdrop-blur-sm">
+        <IconButton icon={Plus} label="Zoom in" size="icon-sm" onClick={() => zoom(1.6)} />
+        <IconButton icon={Minus} label="Zoom out" size="icon-sm" onClick={() => zoom(1 / 1.6)} />
+        <IconButton
+          icon={LocateFixed}
+          label="Whole sky"
+          size="icon-sm"
+          onClick={() => canvas.home()}
+        />
+      </div>
+
+      <span className="sr-only" aria-live="polite">
+        {hoveredAlbum ? `${hoveredAlbum.title} by ${hoveredAlbum.artist}` : ''}
+      </span>
+    </div>
+  )
+})
+
+/** What's under the mouse. */
+function HoverCard({
+  album,
+  track,
+  song,
+  sky,
+  style,
+}: {
+  album: Album
+  track: number
+  song: number
+  sky: Sky
+  style: CSSProperties
+}) {
+  const title = album.songs.find((s) => s.id === song)?.title ?? ''
+  const heardAt = sky.heard.get(track)
+  const details = [album.artist, album.year].filter((part) => part !== null).join(', ')
+  return (
+    <div
+      style={style}
+      className="pointer-events-none absolute z-10 flex w-max max-w-72 gap-3 rounded-lg border bg-popover/95 p-2.5 pr-3.5 shadow-[0_8px_24px_rgb(0_0_0/0.45)] backdrop-blur-sm"
+    >
+      <Cover
+        src={smallCover(album.id)}
+        album={album}
+        sky={sky}
+        lit={albumBrightness(album, sky.heard, sky.now)}
+        className="size-14 shrink-0 rounded-md"
+      />
+      <div className="min-w-0">
+        <p className="truncate font-medium">{title}</p>
+        <p className="truncate text-[13px] text-muted-foreground">{album.title}</p>
+        <p className="truncate text-[13px] text-muted-foreground">{details}</p>
+        <p
+          className={cn(
+            'mt-1 text-xs tabular-nums',
+            heardAt === undefined ? 'text-muted-foreground' : 'text-data',
+          )}
+        >
+          {heardAt === undefined ? 'Uncharted' : `Heard ${ago(heardAt, sky.now).toLowerCase()}`}
+        </p>
+      </div>
+    </div>
+  )
+}
+
+/** The album that was clicked. */
+function ChosenCard({
+  album,
+  sky,
+  onOpen,
+  onClose,
+}: {
+  album: Album
+  sky: Sky
+  onOpen: () => void
+  onClose: () => void
+}) {
+  const run = useRun()
+  const charted = chartedOf(album, sky.heard)
+  const last = Math.max(0, ...album.songs.map((song) => sky.heard.get(song.track) ?? 0))
+  const where = [album.year, REGIONS[album.region]].filter((part) => part !== null).join(' · ')
+  return (
+    <section
+      aria-label={album.title}
+      className="absolute top-3 left-3 z-10 w-76 rounded-xl border bg-card/95 p-3.5 shadow-[0_12px_32px_rgb(0_0_0/0.5)] backdrop-blur-sm max-wide:right-3 max-wide:w-auto"
+    >
+      <div className="flex gap-3.5">
+        <Cover
+          src={smallCover(album.id)}
+          album={album}
+          sky={sky}
+          lit={albumBrightness(album, sky.heard, sky.now)}
+          className="size-20 shrink-0"
+        />
+        <div className="min-w-0 flex-1 pr-6">
+          <h2 className="line-clamp-2 text-base leading-snug" title={album.title}>
+            {album.title}
+          </h2>
+          <p className="truncate">{album.artist}</p>
+          <p className="text-[13px] text-muted-foreground">{where}</p>
+        </div>
+      </div>
+      <StarRow album={album} sky={sky} />
+      <p className="text-xs text-data tabular-nums">
+        {charted === 0
+          ? `Uncharted, ${album.songs.length} tracks`
+          : `${charted} of ${album.songs.length} charted · last heard ${ago(last, sky.now).toLowerCase()}`}
+      </p>
+      <div className="mt-3 flex gap-2">
+        <Button onClick={() => run(() => api.play(album.songs.map((song) => song.id)))}>
+          <Play className="fill-current" />
+          Play
+        </Button>
+        <Button variant="outline" onClick={onOpen}>
+          See tracks
+        </Button>
+      </div>
+      <IconButton
+        icon={X}
+        label="Close"
+        size="icon-sm"
+        className="absolute top-2 right-2"
+        onClick={onClose}
+      />
+    </section>
+  )
+}
+
+/** How much is charted, and what the stars mean. */
+function Legend({ charted, total, hint }: { charted: number; total: number; hint: boolean }) {
+  return (
+    <div className="pointer-events-none absolute bottom-1.5 left-1.5 space-y-1.5 rounded-lg bg-background/75 px-2.5 py-2 text-xs text-muted-foreground backdrop-blur-sm">
+      <p className="text-[13px] text-foreground tabular-nums">
+        <span className="text-data">{number(charted)}</span> of {number(total)} stars charted
+      </p>
+      <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
+        <span className="flex items-center gap-1.5">
+          <svg viewBox="0 0 10 10" className="size-2.5" aria-hidden>
+            <circle cx="5" cy="5" r="1.6" fill="var(--uncharted)" />
+          </svg>
+          Uncharted
+        </span>
+        <span className="flex items-center gap-1.5">
+          <svg viewBox="0 0 16 16" className="size-3" aria-hidden>
+            <path d={SPARK} fill="var(--star)" />
+          </svg>
+          Heard lately
+        </span>
+        <span className="flex items-center gap-1.5">
+          <svg viewBox="0 0 10 10" className="size-2.5" aria-hidden>
+            <circle cx="5" cy="5" r="2.4" fill="var(--star-faded)" />
+          </svg>
+          Fading
+        </span>
+        {hint && <span className="max-wide:hidden">Scroll to zoom, drag to move</span>}
+      </div>
+    </div>
+  )
+}

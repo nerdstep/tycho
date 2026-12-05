@@ -14,6 +14,7 @@ const album = (songs: number): Album => ({
   artist: '',
   artistKey: '',
   year: null,
+  region: 'other',
   songs: Array.from({ length: songs }, (_, i) => ({
     id: i + 1,
     track: i + 1,

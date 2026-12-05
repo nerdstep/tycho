@@ -9,6 +9,7 @@ use std::{
 use crate::{
     db::Song,
     names::{self, Words},
+    region::Region,
 };
 
 #[derive(Debug)]
@@ -20,6 +21,8 @@ pub struct Album {
     /// The same for all spellings of the artist.
     pub artist_key: String,
     pub year: Option<u16>,
+    /// The family of genres most of its songs are in.
+    pub region: Region,
     /// Songs without an album, put together because they share a folder.
     pub loose: bool,
     /// With the disc they're on, in order.
@@ -219,6 +222,10 @@ fn album(mut songs: Vec<(Option<u32>, &Song)>) -> Album {
         artist_key: names::key(&artist),
         artist,
         year: most_common(songs.iter().filter_map(|(_, song)| song.tags.year)).map(|(y, _)| y),
+        region: most_common(
+            songs.iter().filter_map(|(_, song)| song.tags.genre.as_deref()).map(Region::of),
+        )
+        .map_or(Region::Other, |(region, _)| region),
         loose: first.tags.album.is_none(),
         songs: songs.iter().map(|(disc, song)| (*disc, song.id)).collect(),
     }

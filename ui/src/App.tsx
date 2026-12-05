@@ -1,4 +1,12 @@
-import { Library as LibraryIcon, ListMusic, Search, Shuffle, X } from 'lucide-react'
+import {
+  LayoutGrid,
+  Library as LibraryIcon,
+  ListMusic,
+  Search,
+  Shuffle,
+  Sparkles,
+  X,
+} from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { api, type Scan } from './api'
@@ -9,6 +17,7 @@ import { IconButton } from './components/IconButton'
 import { Player } from './components/Player'
 import { FailedFiles, Problem } from './components/Problem'
 import { Results } from './components/Results'
+import { StarField } from './components/StarField'
 import { Button } from './components/ui/button'
 import { RunContext, useLibrary, useSearch, useSignal, useSongs } from './lib/state'
 import { cn } from './lib/utils'
@@ -25,6 +34,7 @@ export function App() {
   const [seen, setSeen] = useState<Scan | null>(null)
   /** What a small window shows. */
   const [small, setSmall] = useState<'player' | 'library'>('library')
+  const [view, setView] = useView()
   const search = useRef<HTMLInputElement>(null)
 
   const run = useCallback((act: () => Promise<unknown>) => {
@@ -88,6 +98,7 @@ export function App() {
                   <IconButton icon={X} label="Clear" size="icon-sm" onClick={() => find('')} />
                 )}
               </label>
+              <Views value={view} onChange={setView} />
               <Button className="h-10 px-3.5" onClick={() => run(api.shuffle)}>
                 <Shuffle className="size-4.5" />
                 Shuffle
@@ -135,7 +146,15 @@ export function App() {
                 signal={signal}
                 sky={sky}
                 playing={songs.current?.album}
-                hidden={album !== undefined || matches !== null}
+                hidden={view !== 'albums' || album !== undefined || matches !== null}
+                onOpen={open}
+              />
+              <StarField
+                albums={library.albums}
+                sky={sky}
+                signal={signal}
+                current={songs.current}
+                hidden={view !== 'stars' || album !== undefined || matches !== null}
                 onOpen={open}
               />
               {matches && (
@@ -159,7 +178,7 @@ export function App() {
                   album={album}
                   sky={sky}
                   playing={playing}
-                  back={matches ? 'Search results' : 'Albums'}
+                  back={matches ? 'Search results' : view === 'stars' ? 'Star field' : 'Albums'}
                   onBack={() => setOpened(null)}
                   onArtist={find}
                 />
@@ -191,6 +210,49 @@ export function App() {
         )}
       </div>
     </RunContext>
+  )
+}
+
+type View = 'albums' | 'stars'
+
+/** Which view the library is in. It's the same the next time the window opens. */
+function useView() {
+  const [view, setView] = useState<View>(() =>
+    localStorage.getItem('view') === 'stars' ? 'stars' : 'albums',
+  )
+  const change = useCallback((next: View) => {
+    localStorage.setItem('view', next)
+    setView(next)
+  }, [])
+  return [view, change] as const
+}
+
+const VIEWS = [
+  ['albums', 'Albums', LayoutGrid],
+  ['stars', 'Star field', Sparkles],
+] as const
+
+function Views({ value, onChange }: { value: View; onChange: (view: View) => void }) {
+  return (
+    <fieldset
+      aria-label="View"
+      className="flex h-10 shrink-0 gap-0.5 rounded-lg border bg-card p-0.5"
+    >
+      {VIEWS.map(([view, label, Icon]) => (
+        <button
+          key={view}
+          type="button"
+          aria-pressed={view === value}
+          aria-label={label}
+          title={label}
+          onClick={() => onChange(view)}
+          className="flex items-center gap-2 rounded-md px-2.5 font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:bg-muted aria-pressed:text-foreground"
+        >
+          <Icon className="size-4.5" />
+          <span className="max-[60rem]:hidden">{label}</span>
+        </button>
+      ))}
+    </fieldset>
   )
 }
 

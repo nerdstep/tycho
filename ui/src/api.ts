@@ -23,6 +23,19 @@ export interface Album {
   /** The same for all spellings of the artist, and what albums are sorted by. */
   artistKey: string
   year: number | null
+  /** The family of genres most of its songs are in, and so its region in the star field. */
+  region:
+    | 'rock'
+    | 'punk'
+    | 'metal'
+    | 'electronic'
+    | 'hipHop'
+    | 'reggae'
+    | 'soul'
+    | 'roots'
+    | 'classical'
+    | 'soundtrack'
+    | 'other'
   songs: Song[]
 }
 

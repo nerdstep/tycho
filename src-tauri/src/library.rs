@@ -13,7 +13,7 @@ use anyhow::{Context, Result};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
-use tycho_core::{Album, Change, Library, Song, scan};
+use tycho_core::{Album, Change, Library, Region, Song, scan};
 
 use crate::{Tycho, desktop, player};
 
@@ -37,6 +37,8 @@ struct AlbumView {
     /// The same for all spellings of the artist, and what albums are sorted by.
     artist_key: String,
     year: Option<u16>,
+    /// Where it is in the star field.
+    region: Region,
     songs: Vec<SongView>,
 }
 
@@ -75,6 +77,7 @@ impl AlbumView {
             artist: album.artist.clone(),
             artist_key: album.artist_key.clone(),
             year: album.year,
+            region: album.region,
             songs: album.songs.iter().filter_map(song).collect(),
         }
     }
