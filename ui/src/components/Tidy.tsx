@@ -19,6 +19,7 @@ import {
   type Decision,
   type Field,
   type Gap,
+  type Known,
   type Site,
   type Planned,
   type Tidy,
@@ -52,6 +53,9 @@ const labelOf = ({ about, value }: Decision) =>
 /** What a decision did, as a sentence: "Year of Cross is now 1993." */
 const said = ({ about, value }: Decision) =>
   value && !about.endsWith(value) ? `${about} is now ${value}.` : `${about} fixed.`
+
+/** Whether what a site found is an artist, not an album. */
+const isArtist = (known: Known) => known.id.startsWith('artist/')
 
 /** What each site is called. */
 const SITES: Record<Site, string> = { musicBrainz: 'MusicBrainz', discogs: 'Discogs' }
@@ -111,7 +115,8 @@ export function TidyPage({
       api
         .lookUp(key)
         .then(onChange, (e: unknown) => setFailed({ key, why: String(e) }))
-        .finally(() => setLooking(null))
+        // Only its own: another gap's lookup can have started since.
+        .finally(() => setLooking((current) => (current === key ? null : current)))
     },
     [onChange],
   )
@@ -216,7 +221,7 @@ export function TidyPage({
 
       {tidy.lookups && (
         <p className="mt-3 max-w-2xl text-[13px] text-muted-foreground">
-          When your files don’t say, Tycho looks albums up at MusicBrainz
+          When your files don’t say, Tycho looks albums and artists up at MusicBrainz
           {tidy.discogs && ' and Discogs'}.{' '}
           {tidy.discogs ? (
             <TextButton onClick={() => run(() => api.setDiscogs(null).then(onChange))}>
@@ -819,13 +824,13 @@ function Consent({ onAllow, onCancel }: { onAllow: () => void; onCancel: () => v
       </h2>
       <div className="mt-3 space-y-2.5 text-muted-foreground">
         <p>
-          When your files don’t say when an album came out, Tycho can ask{' '}
-          <span className="text-foreground">MusicBrainz</span>, a free and open encyclopedia of
-          music.
+          When your files don’t say when an album came out, or how an artist spells their name,
+          Tycho can ask <span className="text-foreground">MusicBrainz</span>, a free and open
+          encyclopedia of music.
         </p>
         <p>
-          It sends only the album’s title and the artist’s name. Nothing about you, and nothing
-          about what you listen to.
+          It sends only names: the album’s and the artist’s. Nothing about you, and nothing about
+          what you listen to.
         </p>
         <p>You can stop it again at any time, at the bottom of Tidy up.</p>
       </div>
@@ -966,13 +971,15 @@ function Found({
                 <>
                   <p className="truncate">
                     {known.title}
-                    <span className="text-muted-foreground">
-                      {' '}
-                      · {known.artist}
-                      {known.year !== null && ` · ${known.year}`}
-                    </span>
+                    {!isArtist(known) && (
+                      <span className="text-muted-foreground">
+                        {' '}
+                        · {known.artist}
+                        {known.year !== null && ` · ${known.year}`}
+                      </span>
+                    )}
                   </p>
-                  {known.year === null ? (
+                  {isArtist(known) ? null : known.year === null ? (
                     <p className="text-[13px] text-muted-foreground">Not when it came out</p>
                   ) : (
                     matched &&

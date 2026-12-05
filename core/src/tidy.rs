@@ -210,6 +210,28 @@ impl Default for Looked {
     }
 }
 
+/// What an artist's lookup is kept by, which is the same for all their spellings.
+pub fn artist_key(name: &str) -> String {
+    format!("artist|{}", names::key(name))
+}
+
+/// How MusicBrainz spells an artist, which goes into the gap about their spellings: the
+/// suggestion, if it knows them, with the spellings in the tags as the alternatives.
+fn spelled(gap: &mut Gap, answers: &[Answer]) {
+    let Some(answer) = answers.iter().find(|answer| answer.site == Site::MusicBrainz) else {
+        return;
+    };
+    gap.can_look_up = false;
+    gap.found = vec![answer.clone()];
+    let Some(name) = answer.known.as_ref().map(|known| known.artist.clone()) else { return };
+    let suggested = gap.suggestion.take().unwrap_or_default();
+    let others = std::iter::once(suggested).chain(gap.alternatives.drain(..));
+    gap.alternatives = others.filter(|other| *other != name).collect();
+    gap.changes = gap.changes_with(&name);
+    gap.suggestion = Some(name);
+    gap.source = "musicbrainz";
+}
+
 /// What an album's lookups are kept by. It stays when its year is fixed, and goes when its artist
 /// or title is.
 pub fn album_key(album: &Album) -> String {
@@ -319,7 +341,7 @@ pub fn gaps(library: &Library, skipped: &HashSet<String>, looked: &Looked) -> Ve
         }
         found.extend(titles(album.id, &songs));
     }
-    found.extend(spellings(library));
+    found.extend(spellings(library, looked));
     found.retain(|gap| !skipped.contains(&gap.key));
     // What's noticed most first: by its kind, and then by how much it changes.
     let weight = |gap: &Gap| {
@@ -719,7 +741,7 @@ fn untidy(name: &str) -> u8 {
 }
 
 /// Artists spelled more than one way, in either of the two artist tags.
-fn spellings(library: &Library) -> Vec<Gap> {
+fn spellings(library: &Library, looked: &Looked) -> Vec<Gap> {
     let mut by_key = HashMap::<String, Vec<(String, &Song, Field)>>::new();
     for album in library.albums() {
         for song in library.songs_of(album) {
@@ -767,12 +789,16 @@ fn spellings(library: &Library) -> Vec<Gap> {
             alternatives: counts.iter().skip(1).map(|(name, _)| (*name).to_owned()).collect(),
             suggestion: Some(best),
             open: true,
-            can_look_up: false,
+            can_look_up: looked.sites.contains(&Site::MusicBrainz),
             found: Vec::new(),
             changes,
             all,
             source: "artist",
         });
+        let answers = looked.answers.get(&artist_key(key_of)).map_or(&[][..], Vec::as_slice);
+        if let Some(gap) = found.last_mut() {
+            spelled(gap, answers);
+        }
     }
     found
 }
@@ -1016,5 +1042,35 @@ mod tests {
         let library = library(&songs);
         let gap = gaps(&library, &HashSet::new(), &Looked::default()).remove(0);
         assert_eq!(gap.about(&library, None), "Year of Album");
+    }
+
+    #[test]
+    fn musicbrainz_settles_how_an_artist_is_spelled() {
+        let songs = [
+            "a/1.mp3 | System Of A Down | A | 2001 | a",
+            "a/2.mp3 | System Of A Down | A | 2001 | b",
+            "b/1.mp3 | System of a Down | B | 2005 | c",
+        ];
+        let library = library(&songs);
+        let known = Known {
+            site: Site::MusicBrainz,
+            title: "System of a Down".into(),
+            artist: "System of a Down".into(),
+            year: None,
+            id: "artist/x".into(),
+            matched: None,
+        };
+        let answers = vec![Answer { site: Site::MusicBrainz, known: Some(known) }];
+        let looked = Looked {
+            answers: HashMap::from([(artist_key("System Of A Down"), answers)]),
+            ..Looked::default()
+        };
+        let gap = gaps(&library, &HashSet::new(), &looked)
+            .into_iter()
+            .find(|gap| gap.kind == Kind::Spellings)
+            .unwrap();
+        assert_eq!(gap.suggestion.as_deref(), Some("System of a Down"));
+        assert_eq!(gap.alternatives, ["System Of A Down"]);
+        assert_eq!((gap.changes.len(), gap.source, gap.can_look_up), (2, "musicbrainz", false));
     }
 }

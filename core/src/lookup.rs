@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::names;
 
 const SEARCH: &str = "https://musicbrainz.org/ws/2/release-group";
+const ARTISTS: &str = "https://musicbrainz.org/ws/2/artist";
 const AGENT: &str = concat!("Tycho/", env!("CARGO_PKG_VERSION"), " (a music player)");
 
 /// Where an album can be looked up.
@@ -32,8 +33,11 @@ impl Site {
         let plain =
             |id: &str| !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
         match self {
+            // An album's release group, or an artist.
             Self::MusicBrainz => {
-                plain(id).then(|| format!("https://musicbrainz.org/release-group/{id}"))
+                let (kind, id) = id.split_once('/')?;
+                (["release-group", "artist"].contains(&kind) && plain(id))
+                    .then(|| format!("https://musicbrainz.org/{kind}/{id}"))
             }
             // "masters/123" in its API is "master/123" on its site.
             Self::Discogs => {
@@ -254,7 +258,48 @@ fn best(body: &str, artist: Option<&str>, title: &str) -> Result<Option<Known>> 
             .collect::<Vec<_>>()
             .join(", "),
         title: group.title,
-        id: group.id,
+        id: format!("release-group/{}", group.id),
+        matched: None,
+    }))
+}
+
+/// How an artist spells their name, if MusicBrainz knows them by it, give or take its case,
+/// punctuation or a "The". Their title is their name too.
+pub fn artist(name: &str) -> Result<Option<Known>> {
+    let query = format!("artist:\"{}\"", name.replace(['\\', '"'], " "));
+    let query = [("query", query.as_str()), ("limit", "5")];
+    spelled(&get(Site::MusicBrainz, ARTISTS, &query, None)?, name)
+}
+
+#[derive(Deserialize)]
+struct Artists {
+    #[serde(default)]
+    artists: Vec<Artist>,
+}
+
+#[derive(Deserialize)]
+struct Artist {
+    id: String,
+    #[serde(default)]
+    score: u8,
+    name: String,
+}
+
+/// Of the artists found, the best match with the same name, as MusicBrainz spells it.
+fn spelled(body: &str, name: &str) -> Result<Option<Known>> {
+    let found: Artists =
+        serde_json::from_str(body).context("MusicBrainz answered with nonsense")?;
+    let key = names::key(name);
+    let artist = found
+        .artists
+        .into_iter()
+        .find(|artist| artist.score >= 90 && names::key(&artist.name) == key);
+    Ok(artist.map(|artist| Known {
+        site: Site::MusicBrainz,
+        title: artist.name.clone(),
+        artist: artist.name,
+        year: None,
+        id: format!("artist/{}", artist.id),
         matched: None,
     }))
 }
@@ -277,7 +322,7 @@ mod tests {
     #[test]
     fn the_first_of_the_same_album_wins() {
         let known = best(ANSWER, Some("Noisia"), "Split The Atom").unwrap().unwrap();
-        assert_eq!((known.year, known.id.as_str()), (Some(2010), "a"));
+        assert_eq!((known.year, known.id.as_str()), (Some(2010), "release-group/a"));
     }
 
     #[test]
@@ -290,10 +335,28 @@ mod tests {
         assert_eq!(page(Site::Discogs, "releases/5").unwrap(), "https://www.discogs.com/release/5");
         assert_eq!(page(Site::Discogs, "artists/5"), None);
         assert_eq!(
-            page(Site::MusicBrainz, "a-1").unwrap(),
+            page(Site::MusicBrainz, "release-group/a-1").unwrap(),
             "https://musicbrainz.org/release-group/a-1"
         );
-        assert_eq!(page(Site::MusicBrainz, "../x"), None);
+        assert_eq!(
+            page(Site::MusicBrainz, "artist/b").unwrap(),
+            "https://musicbrainz.org/artist/b"
+        );
+        assert_eq!(page(Site::MusicBrainz, "release-group/../x"), None);
+        assert_eq!(page(Site::MusicBrainz, "a-1"), None);
+    }
+
+    #[test]
+    fn an_artist_is_spelled_as_musicbrainz_has_them() {
+        let body = r#"{"artists": [
+            {"id": "x", "score": 100, "name": "System of a Down"},
+            {"id": "y", "score": 60, "name": "System"}
+        ]}"#;
+        let known = spelled(body, "System Of A Down").unwrap().unwrap();
+        assert_eq!((known.artist.as_str(), known.id.as_str()), ("System of a Down", "artist/x"));
+        let the = r#"{"artists": [{"id": "z", "score": 100, "name": "The White Stripes"}]}"#;
+        assert_eq!(spelled(the, "White Stripes").unwrap().unwrap().artist, "The White Stripes");
+        assert_eq!(spelled(body, "Someone Else").unwrap(), None);
     }
 
     #[test]

@@ -126,7 +126,7 @@ _Avoid_: Error, problem, issue
 What Tycho thinks fills a gap, and why: "8 of 10 songs say 1993."
 
 **Lookup**:
-Asking MusicBrainz, and Discogs once someone has given Tycho a token for it, what the library can't say, such as when an album came out. Only after one yes, and only with names: the album's, the artist's, and for Discogs, one of its songs'.
+Asking MusicBrainz, and Discogs once someone has given Tycho a token for it, what the library can't say, such as when an album came out or how an artist spells their name. Only after one yes, and only with names: the album's, the artist's, and for Discogs, one of its songs'.
 _Avoid_: Search, sync
 
 **Search for it yourself**:

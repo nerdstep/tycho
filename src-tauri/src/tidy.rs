@@ -15,7 +15,7 @@ use tauri::{AppHandle, State};
 use tycho_core::{
     Fix, discogs,
     lookup::{self, Answer, Site},
-    tidy::{self, Change, Field, Gap, Looked},
+    tidy::{self, Change, Field, Gap, Kind, Looked},
 };
 
 use crate::{Tycho, desktop, library};
@@ -169,7 +169,13 @@ pub fn look_up(tycho: State<'_, Tycho>, key: String) -> Result<TidyView, String>
     let look = || -> Result<TidyView> {
         anyhow::ensure!(tycho.lookups.allowed(), "Looking things up online isn’t allowed.");
         let gap = the(&tycho, &key)?;
-        if gap.can_look_up {
+        if gap.can_look_up && gap.kind == Kind::Spellings {
+            // How the artist spells their name, which only MusicBrainz is asked.
+            let name = gap.suggestion.clone().context("No artist")?;
+            let known = lookup::artist(&name)?;
+            let answer = Answer { site: Site::MusicBrainz, known };
+            tycho.lookups.found().entry(tidy::artist_key(&name)).or_default().push(answer);
+        } else if gap.can_look_up {
             let (album, artist, title, songs) = album_of(&tycho, &gap)?;
             let songs: Vec<&str> = songs.iter().map(String::as_str).collect();
             for site in tycho.lookups.sites() {
