@@ -220,6 +220,7 @@ Done when it's the player used every day.
 - [ ] Keep, rest and retire
 - [ ] Fading, tuned against real history
 - [ ] The time dial
+- [ ] Pulse with the music while it plays: the playing star, its sights and its constellation on each beat, and a faint ripple across nearby dust on strong ones. At first from the audio as it plays: loudness and onsets measured in the player, held back by the sound card's delay so they're in time with what's heard. Later from a beat grid that Drift works out ahead of time. Only while music plays and the star field shows, not when the system asks for less motion, and gentle on music without a clear beat. It could feed Eos too.
 
 ### 3. Tidy
 
