@@ -172,6 +172,12 @@ function Question({
   const accept = () => {
     if (valid) onAccept(typing ? value.trim() : null)
   }
+  /** Back to the suggestion, if there is one to go back to. */
+  const canCancel = typing && gap.suggestion !== null
+  const cancel = () => {
+    setValue(gap.suggestion ?? '')
+    setTyping(false)
+  }
   const songs = new Set(gap.changes.map((change) => change.song)).size
 
   return (
@@ -219,6 +225,11 @@ function Question({
               onChange={(e) => setValue(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') accept()
+                if (e.key === 'Escape' && canCancel) {
+                  // Not also back out of Tidy up.
+                  e.stopPropagation()
+                  cancel()
+                }
               }}
               inputMode={isYear ? 'numeric' : 'text'}
               placeholder={isYear ? 'Year' : ''}
@@ -253,9 +264,15 @@ function Question({
             Change
           </Button>
         )}
-        <Button variant="ghost" onClick={onSkip}>
-          Skip
-        </Button>
+        {canCancel ? (
+          <Button variant="ghost" onClick={cancel}>
+            Cancel
+          </Button>
+        ) : (
+          <Button variant="ghost" onClick={onSkip}>
+            Skip
+          </Button>
+        )}
       </div>
     </section>
   )

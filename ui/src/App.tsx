@@ -57,7 +57,11 @@ export function App() {
   }
 
   useKeys({
-    onBack: () => (opened === null ? setQuery('') : setOpened(null)),
+    onBack: () => {
+      if (opened !== null) setOpened(null)
+      else if (tidying && query === '') setTidying(false)
+      else setQuery('')
+    },
     onSearch: () => {
       setSmall('library')
       // Once it's there.
@@ -104,7 +108,7 @@ export function App() {
                   <IconButton icon={X} label="Clear" size="icon-sm" onClick={() => find('')} />
                 )}
               </label>
-              <Views value={view} onChange={setView} />
+              <Views value={view} onChange={setView} disabled={tidying} />
               <Button className="h-10 px-3.5" onClick={() => run(api.shuffle)}>
                 <Shuffle className="size-4.5" />
                 Shuffle
@@ -113,11 +117,12 @@ export function App() {
                 <Button
                   variant="outline"
                   aria-label={`Tidy up, ${tidy.gaps.length} gaps`}
-                  title="Tidy up"
-                  className="h-10 gap-2 px-3"
+                  aria-pressed={tidying}
+                  title={tidying ? 'Back to the library' : 'Tidy up'}
+                  className="h-10 gap-2 px-3 aria-pressed:border-data/50 aria-pressed:bg-muted"
                   onClick={() => {
                     setOpened(null)
-                    setTidying(true)
+                    setTidying(!tidying)
                     setSmall('library')
                   }}
                 >
@@ -289,11 +294,21 @@ const VIEWS = [
   ['stars', 'Star field', Sparkles],
 ] as const
 
-function Views({ value, onChange }: { value: View; onChange: (view: View) => void }) {
+function Views({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: View
+  onChange: (view: View) => void
+  /** While something else is shown in place of the library, such as Tidy up. */
+  disabled: boolean
+}) {
   return (
     <fieldset
       aria-label="View"
-      className="flex h-10 shrink-0 gap-0.5 rounded-lg border bg-card p-0.5"
+      disabled={disabled}
+      className="flex h-10 shrink-0 gap-0.5 rounded-lg border bg-card p-0.5 disabled:opacity-45"
     >
       {VIEWS.map(([view, label, Icon]) => (
         <button
@@ -303,7 +318,7 @@ function Views({ value, onChange }: { value: View; onChange: (view: View) => voi
           aria-label={label}
           title={label}
           onClick={() => onChange(view)}
-          className="flex items-center gap-2 rounded-md px-2.5 font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:bg-muted aria-pressed:text-foreground"
+          className="flex items-center gap-2 rounded-md px-2.5 font-medium text-muted-foreground outline-none not-disabled:hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-default aria-pressed:bg-muted aria-pressed:text-foreground"
         >
           <Icon className="size-4.5" />
           <span className="max-[60rem]:hidden">{label}</span>
