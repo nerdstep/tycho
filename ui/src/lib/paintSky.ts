@@ -690,7 +690,18 @@ export function paintOver(
     ctx.arc(x, y, r, 0, 2 * Math.PI)
     ctx.stroke()
   }
-  const reach = (album: number) => reachOf(f, chart, album)
+  /** The middle of an album's stars on screen, and how far they reach, wherever they are. */
+  const around = (album: number) => {
+    const placed = chart.albums[album]
+    let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity]
+    for (let i = placed.first; i < placed.first + placed.count; i++) {
+      const at = place(i)
+      ;[left, right] = [Math.min(left, at.x), Math.max(right, at.x)]
+      ;[top, bottom] = [Math.min(top, at.y), Math.max(bottom, at.y)]
+    }
+    const [x, y] = [(left + right) / 2, (top + bottom) / 2]
+    return { x, y, r: Math.max(4, Math.hypot(right - left, bottom - top) / 2) + 2 }
+  }
 
   // An artist's albums, joined in the order they came out.
   if (marks.hover !== null) {
@@ -706,7 +717,7 @@ export function paintOver(
         ctx.lineWidth = 1
         ctx.beginPath()
         for (const [i, placed] of theirs.entries()) {
-          const at = toScreen(f, placed.x, placed.y)
+          const at = project(f, placed.x, placed.y, heightOf(f, chart, sky, placed.first))
           if (i === 0) ctx.moveTo(at.x, at.y)
           else ctx.lineTo(at.x, at.y)
         }
@@ -718,31 +729,24 @@ export function paintOver(
   }
 
   if (marks.chosen !== null) {
-    const placed = chart.albums[marks.chosen]
-    const at = toScreen(f, placed.x, placed.y)
+    const at = around(marks.chosen)
     lines(marks.chosen, fade(c.foreground, 0.6))
     ctx.setLineDash([3, 3])
-    ring(at.x, at.y, reach(marks.chosen) + 9, fade(c.foreground, 0.85))
+    ring(at.x, at.y, at.r + 7, fade(c.foreground, 0.85))
     ctx.setLineDash([])
   }
 
   // Today's signal calls out, as if from far away.
   if (marks.signal !== null) {
     const placed = chart.albums[marks.signal]
-    const at = toScreen(f, placed.x, placed.y)
+    const at = around(marks.signal)
     for (let k = 0; k < 3; k++) {
       const phase = (now / 2800 + k / 3) % 1
-      ring(
-        at.x,
-        at.y,
-        reach(marks.signal) + 5 + phase * 30,
-        fade(c.primary, (1 - phase) ** 1.6 * 0.75),
-        1.2,
-      )
+      ring(at.x, at.y, at.r + 5 + phase * 30, fade(c.primary, (1 - phase) ** 1.6 * 0.75), 1.2)
     }
-    ring(at.x, at.y, reach(marks.signal) + 4, fade(c.primary, 0.9), 1.2)
+    ring(at.x, at.y, at.r + 4, fade(c.primary, 0.9), 1.2)
     const right = at.x < f.w - 190
-    const x = right ? at.x + reach(marks.signal) + 16 : at.x - reach(marks.signal) - 16
+    const x = right ? at.x + at.r + 16 : at.x - at.r - 16
     ctx.textAlign = right ? 'left' : 'right'
     ctx.font = `600 11px ${SANS}`
     ctx.fillStyle = c.primary

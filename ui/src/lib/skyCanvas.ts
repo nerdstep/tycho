@@ -88,6 +88,9 @@ export class SkyCanvas {
       this.places = new Float32Array(chart.stars.length * 2).fill(Number.NaN)
       this.flares = []
     }
+    // The drift waits a while after the mouse leaves a star or an album is put away, too.
+    if (this.pointed.hover !== null || this.pointed.chosen !== null)
+      this.touched = performance.now()
     Object.assign(this, { chart, sky, pointed, hidden, dirty: true })
     this.kick()
   }
@@ -233,7 +236,9 @@ export class SkyCanvas {
 
     // Eases toward where it's going.
     const [v, g] = [this.view, this.goal]
-    // A galaxy left alone drifts round.
+    // A galaxy left alone drifts round, but not while someone points at a star or has an album
+    // picked, so it doesn't slide away from them.
+    if (this.pointed.hover !== null || this.pointed.chosen !== null) this.touched = now
     const idle = now - this.touched
     const drifting = g.tilt > 0.3 && idle > DRIFT_AFTER_MS && !calm()
     if (drifting) {
