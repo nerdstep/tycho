@@ -684,34 +684,37 @@ export function paintOver(
       ctx.arc(middle.x, middle.y, f.scale, 0, 2 * Math.PI)
       ctx.fill()
     } else {
-      // In a galaxy, the trail lies in its plane, in slices that fade behind the beam.
+      // In a galaxy, the trail lies in its plane, in slices that fade behind the beam. Both are
+      // straight, so they're unwound from the arms.
+      const straight = (angle: number, radius: number) =>
+        polar(f, angle - TWIST * f.lift * radius, radius)
       const slices = 14
       for (let k = 0; k < slices; k++) {
         const [from, to] = [sweep - (0.9 * (k + 1)) / slices, sweep - (0.9 * k) / slices]
         ctx.fillStyle = fade(c.data, 0.16 * (1 - k / slices))
         ctx.beginPath()
         ctx.moveTo(middle.x, middle.y)
-        for (let n = 0; n <= 24; n++) {
-          const at = polar(f, to, n / 24)
+        for (let n = 0; n <= 6; n++) {
+          const at = straight(to, n / 6)
           ctx.lineTo(at.x, at.y)
         }
         for (let n = 6; n >= 0; n--) {
-          const at = polar(f, from + ((to - from) * n) / 6, 1)
+          const at = straight(from + ((to - from) * n) / 6, 1)
           ctx.lineTo(at.x, at.y)
         }
-        for (let n = 24; n >= 0; n--) {
-          const at = polar(f, from, n / 24)
+        for (let n = 6; n >= 0; n--) {
+          const at = straight(from, n / 6)
           ctx.lineTo(at.x, at.y)
         }
         ctx.fill()
       }
     }
-    // The beam, which winds along an arm in a galaxy like the stars it uncovers.
+    // The beam: straight, even across a galaxy.
     ctx.strokeStyle = fade(c.data, 0.7)
     ctx.lineWidth = 1
     ctx.beginPath()
-    for (let n = 0; n <= (f.flat ? 1 : 32); n++) {
-      const at = polar(f, sweep, n / (f.flat ? 1 : 32))
+    for (let n = 0; n <= 8; n++) {
+      const at = polar(f, sweep - TWIST * f.lift * (n / 8), n / 8)
       if (n === 0) ctx.moveTo(at.x, at.y)
       else ctx.lineTo(at.x, at.y)
     }

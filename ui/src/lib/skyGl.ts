@@ -90,9 +90,9 @@ void main() {
   float spikes = b > 0.78 ? core * (2.5 + 14.0 * (b - 0.78)) * 2.0 : 0.0;
   float diameter = mix(2.0 * core + 2.0, max(glow, spikes) + 2.0, lit);
 
-  // Uncovered by the opening sweep, clockwise from the top.
-  float angle = atan(a_pos.x, -a_pos.y);
-  if (angle < 0.0) angle += 6.2831853;
+  // Uncovered by the opening sweep, clockwise from the top. Its beam is straight, so in a galaxy
+  // it goes by where a star has been wound to.
+  float angle = mod(atan(a_pos.x, -a_pos.y) + TWIST * u_lift * length(a_pos), 6.2831853);
   float shown = step(angle, u_reveal * 6.2831853);
   // Music just found waits for the sonar to reach it.
   float out_ = length(a_pos);
