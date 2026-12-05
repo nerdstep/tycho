@@ -40,6 +40,8 @@ export interface Pointed {
   signal: number | null
   hover: number | null
   chosen: number | null
+  /** The star the album was picked by. */
+  picked: number | null
 }
 
 /** Keeps the two canvases of the star field drawn, and where they look. */
@@ -54,7 +56,13 @@ export class SkyCanvas {
   private chart: Chart | null = null
   private sky: Sky | null = null
   private c: Colors | null = null
-  private pointed: Pointed = { playing: null, signal: null, hover: null, chosen: null }
+  private pointed: Pointed = {
+    playing: null,
+    signal: null,
+    hover: null,
+    chosen: null,
+    picked: null,
+  }
   private size = { w: 0, h: 0 }
   private hidden = true
   private view: View = { ...HOME }

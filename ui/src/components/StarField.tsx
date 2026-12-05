@@ -54,7 +54,8 @@ export const StarField = memo(function StarField({
   const [size, setSize] = useState({ w: 0, h: 0 })
   /** The star under the mouse, and where it is. */
   const [pointed, setPointed] = useState<{ star: number; x: number; y: number } | null>(null)
-  const [chosenId, setChosen] = useState<number | null>(null)
+  /** The album that was picked, and the song it was picked by. */
+  const [picked, setChosen] = useState<{ album: number; track: number } | null>(null)
   const [moved, setMoved] = useState(false)
   const [tilted, setTilted] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
@@ -64,14 +65,21 @@ export const StarField = memo(function StarField({
 
   // Both can be gone once the library changes.
   const hover = pointed && pointed.star < chart.stars.length ? pointed : null
-  const chosen = chosenId === null ? null : (where.places.get(chosenId) ?? null)
+  const chosen = picked === null ? null : (where.places.get(picked.album) ?? null)
+  const pickedStar = picked === null ? null : (where.stars.get(picked.track) ?? null)
   const playing = current ? (where.stars.get(current.track) ?? null) : null
   const signalled = signal ? (where.places.get(signal.album) ?? null) : null
 
   useEffect(() => {
-    const marks = { playing, signal: signalled, hover: hover?.star ?? null, chosen }
+    const marks = {
+      playing,
+      signal: signalled,
+      hover: hover?.star ?? null,
+      chosen,
+      picked: pickedStar,
+    }
     canvas.show(chart, shown, marks, hidden)
-  }, [canvas, chart, shown, hidden, playing, signalled, hover?.star, chosen])
+  }, [canvas, chart, shown, hidden, playing, signalled, hover?.star, chosen, pickedStar])
 
   // A star just charted flares up.
   const before = useRef(sky.heard)
@@ -207,8 +215,9 @@ export const StarField = memo(function StarField({
           const held = drag.current
           drag.current = null
           if (held && !held.turning && held.far <= 4) {
-            const picked = pick(e)
-            setChosen(picked && chart.albums[chart.stars[picked.star].album].album.id)
+            const at = pick(e)
+            const star = at && chart.stars[at.star]
+            setChosen(star && { album: chart.albums[star.album].album.id, track: star.track })
           }
         }}
         onPointerLeave={() => setPointed(null)}

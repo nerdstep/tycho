@@ -630,6 +630,8 @@ export interface Marks {
   signal: number | null
   hover: number | null
   chosen: number | null
+  /** The star the album was picked by. */
+  picked: number | null
   /** Stars just charted, and when, by the clock of `paintOver`. */
   flares: { star: number; at: number }[]
   reveal: number
@@ -780,9 +782,17 @@ export function paintOver(
     label(ctx, placed.album.title, x, at.y + 4, behind)
   }
 
-  if (marks.hover !== null && marks.hover !== marks.playing) {
+  // The song the album was picked by.
+  if (marks.picked !== null && marks.picked !== marks.playing) {
+    const at = place(marks.picked)
+    const r = coreOf(f, chart.stars[marks.picked], bright(marks.picked)) * at.near
+    ring(at.x, at.y, r + 4, c.foreground, 1.6)
+  }
+
+  if (marks.hover !== null && marks.hover !== marks.playing && marks.hover !== marks.picked) {
     const at = place(marks.hover)
-    ring(at.x, at.y, coreOf(f, chart.stars[marks.hover], bright(marks.hover)) + 5, c.foreground)
+    const r = coreOf(f, chart.stars[marks.hover], bright(marks.hover)) * at.near
+    ring(at.x, at.y, r + 5, fade(c.foreground, 0.8))
   }
 
   // The moment a star is charted: a flash, and a ring going out.

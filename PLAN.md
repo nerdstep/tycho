@@ -144,7 +144,7 @@ The whole library on one round chart, like a planisphere. A button next to the s
 - **The rim** has a tick for each artist, lit if anything by them is charted, and an arc per region showing how much of it is charted, with the count.
 - **What's marked:** the playing star with cyan sights and its constellation drawn, today's signal with orange rings going out, and the album under the mouse with its artist's other albums joined in order. A star flares when it's charted.
 - **Moving around:** the wheel zooms toward the mouse, dragging moves, and double-clicking zooms in. Arrow keys, plus, minus and 0 do the same. Names of albums appear when zoomed in, the brightest first, as many as fit.
-- **Clicking a star** picks its album: a card shows how much of it is charted, with buttons to play it or see its tracks.
+- **Clicking a star** picks its album: a dashed circle goes around the album, a small ring marks the song it was picked by, and a card shows how much of it is charted, with buttons to play it or see its tracks.
 - **It opens with a sweep** around the dial, once per window, unless the system asks for less motion.
 - **Cost:** the stars are drawn by the graphics card with WebGL (`ui/src/lib/skyGl.ts`), all in one go. Lines and text are drawn on canvases behind and in front of them, and the mouse finds stars with the same math, worked out only when it moves. The sky is drawn again only when it changes or moves, and the front 20 times a second while the signal or a playing star is in it. That's about 2% of one core, and nothing while the window is closed, hidden, or showing albums.
 
