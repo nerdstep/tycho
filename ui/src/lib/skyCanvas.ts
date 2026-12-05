@@ -290,7 +290,7 @@ export class SkyCanvas {
     const f = frameOf(w, h, v)
     const { playing, signal } = this.pointed
     const named = [playing === null ? null : chart.stars[playing].album, signal]
-    const scene = { chart, sky, c, named }
+    const scene = { chart, sky, c, named, quiet: this.pointed.artist !== null }
     const context = (canvas: HTMLCanvasElement) => {
       const ctx = canvas.getContext('2d')
       ctx?.setTransform(dpr, 0, 0, dpr, 0, 0)

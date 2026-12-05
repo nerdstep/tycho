@@ -344,6 +344,8 @@ export interface Scene {
   c: Colors
   /** Albums that the front canvas names, so the sky leaves them out. */
   named?: (number | null)[]
+  /** While an artist's albums are lit, the names of regions stay out of the way. */
+  quiet?: boolean
 }
 
 /**
@@ -469,7 +471,7 @@ export function paintFront(ctx: CanvasRenderingContext2D, f: Frame, scene: Scene
     }
   }
 
-  if (f.lift > 0.5) armNames(ctx, f, scene)
+  if (f.lift > 0.5 && !scene.quiet) armNames(ctx, f, scene)
 
   const band = 19
   ctx.lineWidth = 2
@@ -477,6 +479,7 @@ export function paintFront(ctx: CanvasRenderingContext2D, f: Frame, scene: Scene
     const charted = wedge.tracks.filter((track) => sky.heard.has(track)).length
     const angle = (wedge.from + wedge.to) / 2
     if (f.lift > 0.5) continue
+    if (scene.quiet) continue
     ctx.globalAlpha = rimmed * (1 - 2 * f.lift)
     ctx.strokeStyle = c.dataTrack
     ctx.beginPath()
@@ -707,96 +710,99 @@ export function paintOver(
     return { x, y, r: Math.max(4, Math.hypot(right - left, bottom - top) / 2) + 2 }
   }
 
-  // The album under the mouse.
-  if (marks.hover !== null) {
-    const { album } = chart.stars[marks.hover]
-    if (album !== marks.chosen) lines(album, fade(c.foreground, 0.4))
+  // An artist's albums, after a double-click: the rest of the sky dims, and each of theirs is lit
+  // with a soft edge. Drawn first, so the light only takes away the dimming.
+  const theirs =
+    marks.artist === null
+      ? []
+      : chart.albums.flatMap((placed, i) => (placed.album.artistKey === marks.artist ? [i] : []))
+  const spots = (theirs.length > 1 ? theirs : []).map((i) => {
+    const { x, y, r } = around(i)
+    // Big enough for the constellation, within a calm range.
+    return { i, x, y, r: Math.min(70, Math.max(24, r + 12)) }
+  })
+  if (spots.length > 0) {
+    ctx.fillStyle = fade(c.background, 0.72)
+    ctx.fillRect(0, 0, f.w, f.h)
+    ctx.globalCompositeOperation = 'destination-out'
+    for (const { x, y, r } of spots) {
+      const light = ctx.createRadialGradient(x, y, r * 0.7, x, y, r + 10)
+      light.addColorStop(0, 'rgb(0 0 0 / 1)')
+      light.addColorStop(1, 'rgb(0 0 0 / 0)')
+      ctx.fillStyle = light
+      ctx.beginPath()
+      ctx.arc(x, y, r + 10, 0, 2 * Math.PI)
+      ctx.fill()
+    }
+    ctx.globalCompositeOperation = 'source-over'
   }
 
-  // An artist's albums, after a double-click: the rest of the sky dims, and each of theirs is lit
-  // and named with its year, joined in the order they came out.
-  if (marks.artist !== null) {
-    const album = marks.hover === null ? marks.chosen : chart.stars[marks.hover].album
-    const theirs = chart.albums
-      .flatMap((placed, i) => (placed.album.artistKey === marks.artist ? [i] : []))
-      .toSorted((a, b) => (chart.albums[a].album.year ?? 0) - (chart.albums[b].album.year ?? 0))
-    if (theirs.length > 1) {
-      const spots = theirs.map((i) => ({ i, ...around(i) }))
-      ctx.fillStyle = fade(c.background, 0.7)
-      // The other way round from the canvas, so spots that overlap stay lit together.
-      ctx.beginPath()
-      ctx.rect(0, 0, f.w, f.h)
-      for (const { x, y, r } of spots) {
-        ctx.moveTo(x + r + 10, y)
-        ctx.arc(x, y, r + 10, 0, 2 * Math.PI, true)
-      }
-      ctx.fill('nonzero')
+  // The album under the mouse.
+  const hovered = marks.hover === null ? null : chart.stars[marks.hover].album
+  if (hovered !== null && hovered !== marks.chosen) lines(hovered, fade(c.foreground, 0.4))
 
-      ctx.strokeStyle = fade(c.foreground, 0.45)
-      ctx.lineWidth = 1
-      ctx.setLineDash([3, 4])
-      ctx.beginPath()
-      for (const [n, { x, y, r }] of spots.entries()) {
-        const next = spots[n + 1]
-        if (!next) break
-        // From the edge of one spot to the edge of the next.
-        const angle = Math.atan2(next.y - y, next.x - x)
-        const gap = Math.hypot(next.x - x, next.y - y)
-        if (gap < r + next.r + 24) continue
-        ctx.moveTo(x + Math.cos(angle) * (r + 10), y + Math.sin(angle) * (r + 10))
-        ctx.lineTo(
-          next.x - Math.cos(angle) * (next.r + 10),
-          next.y - Math.sin(angle) * (next.r + 10),
-        )
-      }
-      ctx.stroke()
-      ctx.setLineDash([])
+  if (spots.length > 0) {
+    // Joined in the order they came out, from the edge of one to the edge of the next. Those
+    // without a year are lit, but have no place in it.
+    const dated = spots
+      .filter(({ i }) => chart.albums[i].album.year !== null)
+      .toSorted((a, b) => (chart.albums[a.i].album.year ?? 0) - (chart.albums[b.i].album.year ?? 0))
+    ctx.strokeStyle = fade(c.foreground, 0.45)
+    ctx.lineWidth = 1
+    ctx.setLineDash([3, 4])
+    ctx.beginPath()
+    for (const [n, { x, y, r }] of dated.entries()) {
+      const next = dated[n + 1]
+      if (!next) break
+      const angle = Math.atan2(next.y - y, next.x - x)
+      if (Math.hypot(next.x - x, next.y - y) < r + next.r + 12) continue
+      ctx.moveTo(x + Math.cos(angle) * (r + 4), y + Math.sin(angle) * (r + 4))
+      ctx.lineTo(next.x - Math.cos(angle) * (next.r + 4), next.y - Math.sin(angle) * (next.r + 4))
+    }
+    ctx.stroke()
+    ctx.setLineDash([])
 
-      for (const { i, x, y, r } of spots) {
-        if (i !== marks.chosen) lines(i, fade(c.foreground, i === album ? 0.5 : 0.3))
-        if (i === album) ring(x, y, r + 10, fade(c.foreground, 0.6))
-      }
+    for (const { i } of spots) {
+      if (i !== marks.chosen && i !== hovered) lines(i, fade(c.foreground, 0.3))
+    }
 
-      // A year and title beside each of the others, wherever there's room. The card under the
-      // mouse already names the hovered one.
-      const taken: { x: number; y: number; w: number; h: number }[] = []
-      for (const { i, x, y, r } of spots.filter((spot) => spot.i !== album)) {
-        const { year, title } = chart.albums[i].album
-        const when = year === null ? 'No year' : String(year)
-        ctx.font = `500 11.5px ${SANS}`
-        const w = Math.max(ctx.measureText(title).width, 40) + 6
-        const h = 30
-        const gap = r + 14
-        const places = [
-          { x: x + gap, y: y - 15 },
-          { x: x - gap - w, y: y - 15 },
-          { x: x - w / 2, y: y - gap - h },
-          { x: x - w / 2, y: y + gap },
-          { x: x + gap, y: y - 35 },
-          { x: x + gap, y: y + 5 },
-          { x: x - gap - w, y: y - 35 },
-          { x: x - gap - w, y: y + 5 },
-        ]
-        const free = places.find(
-          (p) =>
-            p.x > 4 &&
-            p.y > 4 &&
-            p.x + w < f.w - 4 &&
-            p.y + h < f.h - 4 &&
-            taken.every(
-              (o) => p.x > o.x + o.w || p.x + w < o.x || p.y > o.y + o.h || p.y + h < o.y,
-            ),
-        )
-        if (!free) continue
-        taken.push({ ...free, w, h })
-        ctx.textAlign = 'left'
-        ctx.font = `600 11px ${SANS}`
-        ctx.fillStyle = c.data
-        label(ctx, when, free.x + 3, free.y + 12, c.background)
-        ctx.font = `500 11.5px ${SANS}`
-        ctx.fillStyle = fade(c.foreground, 0.85)
-        label(ctx, title, free.x + 3, free.y + 26, c.background)
-      }
+    // A year and title beside each, wherever there's room. The card under the mouse already
+    // names the hovered one.
+    const taken: { x: number; y: number; w: number; h: number }[] = []
+    for (const { i, x, y, r } of spots.filter((spot) => spot.i !== hovered)) {
+      const { year, title } = chart.albums[i].album
+      const when = year === null ? 'No year' : String(year)
+      ctx.font = `500 11.5px ${SANS}`
+      const w = Math.max(ctx.measureText(title).width, 40) + 6
+      const h = 30
+      const gap = r + 4
+      const places = [
+        { x: x + gap, y: y - 15 },
+        { x: x - gap - w, y: y - 15 },
+        { x: x - w / 2, y: y - gap - h },
+        { x: x - w / 2, y: y + gap },
+        { x: x + gap, y: y - 35 },
+        { x: x + gap, y: y + 5 },
+        { x: x - gap - w, y: y - 35 },
+        { x: x - gap - w, y: y + 5 },
+      ]
+      const free = places.find(
+        (p) =>
+          p.x > 4 &&
+          p.y > 4 &&
+          p.x + w < f.w - 4 &&
+          p.y + h < f.h - 4 &&
+          taken.every((o) => p.x > o.x + o.w || p.x + w < o.x || p.y > o.y + o.h || p.y + h < o.y),
+      )
+      if (!free) continue
+      taken.push({ ...free, w, h })
+      ctx.textAlign = 'left'
+      ctx.font = `600 11px ${SANS}`
+      ctx.fillStyle = c.data
+      label(ctx, when, free.x + 3, free.y + 12, c.background)
+      ctx.font = `500 11.5px ${SANS}`
+      ctx.fillStyle = fade(c.foreground, 0.85)
+      label(ctx, title, free.x + 3, free.y + 26, c.background)
     }
   }
 
