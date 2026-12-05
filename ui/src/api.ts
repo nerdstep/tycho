@@ -88,6 +88,13 @@ export interface Progress {
   file: string | null
 }
 
+/** The daily signal. */
+export interface Signal {
+  album: number
+  /** For people. */
+  reason: string
+}
+
 export interface Heard {
   track: number
   at: number
@@ -103,6 +110,11 @@ export const api = {
   lookForChanges: () => invoke<void>('look_for_changes'),
   /** In Explorer. */
   showFile: (path: string) => invoke<void>('show_file', { path }),
+
+  /** Today's, or null if it was answered. */
+  getSignal: () => invoke<Signal | null>('get_signal'),
+  swapSignal: () => invoke<void>('swap_signal'),
+  dismissSignal: () => invoke<void>('dismiss_signal'),
 
   getPlayer: () => invoke<{ songs: Songs; progress: Progress }>('get_player'),
   play: (songs: number[]) => invoke<void>('play', { songs }),
@@ -128,6 +140,7 @@ interface Events {
   songs: Songs
   progress: Progress
   heard: Heard
+  signal: Signal | null
 }
 
 /** Returns what stops it. */

@@ -10,6 +10,7 @@ pub mod player;
 mod queue;
 mod recorder;
 mod scan;
+pub mod signal;
 mod source;
 mod tags;
 

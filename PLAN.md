@@ -4,7 +4,7 @@ A small Windows music player for rediscovering a collection you already own. Eve
 
 Named after Tycho Station in *The Expanse*, and Tycho Brahe, the astronomer who cataloged about a thousand stars by eye.
 
-Status: 4 December 2026. Tycho is a desktop app with a window, a tray icon and media keys. It has no daily signal, panel or star field yet. This replaces `tycho-plan.html`, which described a YouTube Music client.
+Status: 4 December 2026. Tycho is a desktop app with a window, a tray icon and media keys. It offers one forgotten album a day. It has no panel or star field yet. This replaces `tycho-plan.html`, which described a YouTube Music client.
 
 [GLOSSARY.md](GLOSSARY.md) has the words used here, in the code and on screen.
 
@@ -34,7 +34,13 @@ Status: 4 December 2026. Tycho is a desktop app with a window, a tray icon and m
 - A charted star never becomes uncharted again. It only fades.
 - A skip isn't a verdict. Only an explicit choice (keep, rest, retire) is.
 
-**The daily signal.** Once a day Tycho offers one forgotten album and says why: "From 2008. Uncharted. You have three more by them." It can be played, swapped or ignored. It waits in the panel and never sends a notification.
+**The daily signal.** Once a day Tycho offers one forgotten album and says why: "From 2008. Uncharted. You have 3 more by them." It can be played, swapped, dismissed or ignored. It waits at the top of the window, and later in the panel, and never sends a notification.
+
+- **Which albums:** uncharted or fading ones with 4 to 60 songs and 15 minutes to 3 hours of music.
+- **Which one:** a random artist first, and then one of their albums. Otherwise those with many albums would come up all the time. An album isn't offered again for 90 days, nor its artist for the next 7 signals, unless there's nothing else.
+- **The reason** has only facts: the year, how much of the album is charted and when it was last heard, and what else there is by the artist. It's chosen once, and stays for the day.
+- **Picking anything on that album is the answer,** wherever that's done. The card is gone for the day then, and the plays are marked, to see later whether signals work.
+- **A day starts at 4 in the morning,** so a late night doesn't bring the next one.
 
 **The time dial.** Plays music from around a chosen release year. The file's modified date is only a weak hint at when something was collected: in the collection this was tried on, 789 of 5,162 files share one day, which looks like a bulk edit. It's saved on the first scan anyway, since retagging can overwrite it.
 
@@ -45,7 +51,7 @@ SQLite, through `rusqlite` with the bundled library, WAL mode and `user_version`
 There are two kinds of data:
 
 - **The library** (`folders`, `files`) comes from the files and can be rebuilt by scanning.
-- **The history** (`tracks`, `plays`, and later `verdicts` and `signals`) can't be replaced, so it's treated with more care.
+- **The history** (`tracks`, `plays`, `signals`, and later `verdicts`) can't be replaced, so it's treated with more care.
 
 ### Tables
 
@@ -60,15 +66,16 @@ files    (path PRIMARY KEY, track_id, size, modified_at, missing_since,
 tracks   (id, fingerprint UNIQUE, first_modified_at)
 plays    (id, track_id, started_at, utc_offset_min, listened_ms, heard,
           ended_by, source)
+signals  (id, day, track_id, reason, offered_at, answer)
 
 -- Not built yet
 verdicts (id, track_id, at, verdict)
-signals  (day PRIMARY KEY, album_key, reason, response)
 ```
 
 - Tags belong to the file, since copies of a track can be on different albums. `first_modified_at` belongs to the track, so it survives moving and retagging.
 - `ended_by` is finished, skipped, stopped or failed. It's empty while playing, and stays empty after a crash.
 - `source` is signal, dial, shuffle or picked. It shows whether the suggestions work.
+- A signal points to the first track of its album, so it's found again after moving or retagging. A day has several if others were asked for.
 - `heard` is saved with each play, so a later change to the rule doesn't rewrite the past.
 - A file that's gone is only marked as missing, so its track keeps its name in the history. Nothing is marked if a folder can't be read or is suddenly empty.
 
@@ -96,7 +103,7 @@ Tycho works around them and never edits them:
 - **An album is a folder plus an album tag,** not an artist plus an album. Guest artists and compilations otherwise split albums: 503 albums instead of 388, with 142 of them down to one or two tracks.
 - **A disc set is one album,** whether its discs are called "The Wall [Disc 1]" or lie in folders called "CD1". That makes 382 of the 388.
 - **A missing title** falls back to the file name, and a missing artist to the folder.
-- **Very short tracks, very long ones and those without an album** are never picked for the daily signal.
+- **Loose songs, singles and folders full of them** are never the daily signal.
 
 ## Design
 
@@ -139,7 +146,7 @@ The panel starts from a copy of ROCI's overlay code. It differs in two ways: its
 - [x] Play, pause, seek and skip
 - [x] Record plays
 - [x] The window, with a tray icon and media keys
-- [ ] A first daily signal, at the top of the window
+- [x] A first daily signal, at the top of the window
 - [ ] The panel, docked to ROCI
 - [ ] Measure memory and CPU over an hour of playback. Over 20 seconds with the window closed, it was 17 MB of private memory and 0.3% of one core. WebView2 adds 270 to 360 MB while the window is open, and all of it is freed when it closes.
 
@@ -166,5 +173,4 @@ Done when it's the player used every day.
 ## Open questions
 
 - How fast should a star fade? Start with a guess, and change it once there's some history.
-- Is the daily signal best as an album, or as three tracks?
 - What does the star field plot? Year against artist or genre works from the tags alone. Sound has to wait for milestone 3.

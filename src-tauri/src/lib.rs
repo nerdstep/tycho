@@ -3,6 +3,7 @@ mod desktop;
 mod library;
 mod media;
 mod player;
+mod signal;
 mod store;
 
 use std::{path::PathBuf, sync::RwLock};
@@ -21,6 +22,7 @@ pub struct Tycho {
     library: RwLock<Library>,
     scans: library::Scans,
     deck: Deck,
+    signal: signal::Current,
     covers: Covers,
 }
 
@@ -97,6 +99,9 @@ pub fn run() {
             player::seek,
             player::set_volume,
             player::dismiss,
+            signal::get_signal,
+            signal::swap_signal,
+            signal::dismiss_signal,
         ])
         .setup(move |app| {
             let folder = match test_folder {
@@ -115,6 +120,7 @@ pub fn run() {
                 folder,
                 library: RwLock::new(library),
                 scans: Default::default(),
+                signal: Default::default(),
                 deck,
             });
             desktop::setup_tray(app.handle())?;

@@ -8,14 +8,15 @@ import {
   type Matches,
   type Progress,
   type Scan,
+  type Signal,
   type Songs,
 } from '@/api'
 
 import { missingCovers } from './covers'
 import type { Heard } from './stars'
 
-/** How often the sky is drawn again, as it fades. */
-const FADE_MS = 10 * 60 * 1000
+/** How often the sky is drawn again, as it fades, and how often there may be another signal. */
+const REFRESH_MS = 10 * 60 * 1000
 
 /** Does something, and shows what went wrong if it fails. */
 export type Run = (act: () => Promise<unknown>) => void
@@ -65,7 +66,8 @@ export function useLibrary(onError: (e: string) => void) {
       ),
     ]
     void reload()
-    const timer = setInterval(() => setSky(({ heard }) => ({ heard, now: Date.now() })), FADE_MS)
+    const fade = () => setSky(({ heard }) => ({ heard, now: Date.now() }))
+    const timer = setInterval(fade, REFRESH_MS)
     return () => {
       clearInterval(timer)
       for (const stop of stops) stop()
@@ -94,6 +96,24 @@ export function useSongs() {
     return stop
   }, [])
   return songs
+}
+
+/** Today's signal, unless it was answered. */
+export function useSignal(library: Library | null, onError: (e: string) => void) {
+  const [signal, setSignal] = useState<Signal | null>(null)
+  useEffect(() => {
+    // Its album can be gone once the library changes.
+    if (!library) return undefined
+    const look = () => void api.getSignal().then(setSignal, (e: unknown) => onError(String(e)))
+    look()
+    const stop = on('signal', setSignal)
+    const timer = setInterval(look, REFRESH_MS)
+    return () => {
+      clearInterval(timer)
+      stop()
+    }
+  }, [library, onError])
+  return signal
 }
 
 /** Changes every second, so only for what shows it. */

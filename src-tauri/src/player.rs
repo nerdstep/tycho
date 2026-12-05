@@ -6,7 +6,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tycho_core::{Change, From, Library, enough_ms, now, player::Item};
 
-use crate::{Tycho, desktop, media::MediaKeys};
+use crate::{Tycho, desktop, media::MediaKeys, signal};
 
 /// How many songs a shuffle has up next, and when it gets more.
 const SHUFFLED: usize = 40;
@@ -177,10 +177,11 @@ pub fn start_shuffle(tycho: &Tycho) {
     tycho.deck.play(shuffled(tycho, &HashSet::new()), true);
 }
 
-fn picked(tycho: &Tycho, songs: &[i64]) -> Vec<Item> {
+fn picked(app: &AppHandle, tycho: &Tycho, songs: &[i64]) -> Vec<Item> {
+    let from = if signal::takes(app, tycho, songs) { From::Signal } else { From::Picked };
     let library = tycho.library();
     let songs = songs.iter().filter_map(|id| library.song(*id));
-    songs.map(|song| Item::new(song, From::Picked)).collect()
+    songs.map(|song| Item::new(song, from)).collect()
 }
 
 #[tauri::command(async)]
@@ -190,27 +191,27 @@ pub fn get_player(tycho: State<'_, Tycho>) -> PlayerView {
 
 /// Plays these instead of what was up next.
 #[tauri::command(async)]
-pub fn play(tycho: State<'_, Tycho>, songs: Vec<i64>) {
-    tycho.deck.play(picked(&tycho, &songs), false);
+pub fn play(app: AppHandle, tycho: State<'_, Tycho>, songs: Vec<i64>) {
+    tycho.deck.play(picked(&app, &tycho, &songs), false);
 }
 
 /// Plays this now, and then what was up next.
 #[tauri::command(async)]
-pub fn play_now(tycho: State<'_, Tycho>, song: i64) {
-    let items = picked(&tycho, &[song]);
+pub fn play_now(app: AppHandle, tycho: State<'_, Tycho>, song: i64) {
+    let items = picked(&app, &tycho, &[song]);
     let Some(id) = items.first().map(|item| item.id) else { return };
     tycho.deck.play_next(items);
     tycho.deck.play_from(id);
 }
 
 #[tauri::command(async)]
-pub fn play_next(tycho: State<'_, Tycho>, songs: Vec<i64>) {
-    tycho.deck.play_next(picked(&tycho, &songs));
+pub fn play_next(app: AppHandle, tycho: State<'_, Tycho>, songs: Vec<i64>) {
+    tycho.deck.play_next(picked(&app, &tycho, &songs));
 }
 
 #[tauri::command(async)]
-pub fn add(tycho: State<'_, Tycho>, songs: Vec<i64>) {
-    tycho.deck.add(picked(&tycho, &songs));
+pub fn add(app: AppHandle, tycho: State<'_, Tycho>, songs: Vec<i64>) {
+    tycho.deck.add(picked(&app, &tycho, &songs));
 }
 
 #[tauri::command(async)]

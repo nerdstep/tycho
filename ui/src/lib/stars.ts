@@ -5,7 +5,8 @@ const DAY_MS = 24 * 60 * 60 * 1000
 const DIMMEST = 0.35
 /** After that long, it has lost about two thirds of the rest. */
 const FADES_OVER_DAYS = 40
-/** An album that wasn't heard for longer is fading. */
+/** An album that wasn't heard for longer is fading. The daily signal goes by the same time
+ * (core/src/signal.rs). */
 const FADING_AFTER_DAYS = 30
 
 /** When each track was last heard. Those that aren't in here are uncharted. */

@@ -13,6 +13,7 @@ use rusqlite::{Connection, Row, params};
 
 use crate::{
     names::{self, Words},
+    signal::{Answer, Offer, Today},
     tags::Tags,
 };
 
@@ -65,6 +66,8 @@ impl Song {
 pub enum From {
     Picked,
     Shuffle,
+    /// Picked from today's signal.
+    Signal,
 }
 
 impl From {
@@ -72,6 +75,7 @@ impl From {
         match self {
             Self::Picked => "picked",
             Self::Shuffle => "shuffle",
+            Self::Signal => "signal",
         }
     }
 }
@@ -191,6 +195,24 @@ impl Db {
                  );
                  CREATE INDEX plays_by_track ON plays (track_id);
                  PRAGMA user_version = 1;
+                 COMMIT;",
+            )?;
+        }
+        if version < 2 {
+            conn.execute_batch(
+                "BEGIN IMMEDIATE;
+                 -- Every album that was offered as the daily signal. Several a day, if others
+                 -- were asked for.
+                 CREATE TABLE signals (
+                     id         INTEGER PRIMARY KEY,
+                     day        TEXT    NOT NULL,
+                     -- The first one of the album.
+                     track_id   INTEGER NOT NULL REFERENCES tracks (id),
+                     reason     TEXT    NOT NULL,
+                     offered_at INTEGER NOT NULL,
+                     answer   TEXT
+                 );
+                 PRAGMA user_version = 2;
                  COMMIT;",
             )?;
         }
@@ -350,6 +372,54 @@ impl Db {
         self.0.execute(
             "UPDATE plays SET listened_ms = ?2, heard = ?3, ended_by = ?4 WHERE id = ?1",
             params![play, listened_ms, heard, ended.map(Ended::name)],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn today(&self) -> Result<Today> {
+        let now = now();
+        Ok(self.0.query_row(
+            "SELECT date(?1 / 1000, 'unixepoch', 'localtime', '-4 hours') AS day",
+            [now],
+            |r| {
+                let day: String = r.get("day")?;
+                let year = day.get(..4).and_then(|year| year.parse().ok()).unwrap_or_default();
+                Ok(Today { day, year, now })
+            },
+        )?)
+    }
+
+    /// Every signal there was, newest first.
+    pub(crate) fn offers(&self) -> Result<Vec<Offer>> {
+        let mut query = self.0.prepare("SELECT * FROM signals ORDER BY id DESC")?;
+        let offers = query.query_map([], |r| {
+            Ok(Offer {
+                id: r.get("id")?,
+                day: r.get("day")?,
+                track: r.get("track_id")?,
+                reason: r.get("reason")?,
+                offered_at: r.get("offered_at")?,
+                answered: r.get::<_, Option<String>>("answer")?.is_some(),
+            })
+        })?;
+        Ok(offers.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Returns its ID.
+    pub(crate) fn offer(&self, today: &Today, track: i64, reason: &str) -> Result<i64> {
+        Ok(self.0.query_row(
+            "INSERT INTO signals (day, track_id, reason, offered_at) VALUES (?1, ?2, ?3, ?4)
+             RETURNING id",
+            params![today.day, track, reason, today.now],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Only the first answer counts.
+    pub fn answer(&self, signal: i64, answer: Answer) -> Result<()> {
+        self.0.execute(
+            "UPDATE signals SET answer = ?2 WHERE id = ?1 AND answer IS NULL",
+            params![signal, answer.name()],
         )?;
         Ok(())
     }
@@ -534,6 +604,20 @@ pub(crate) mod tests {
         assert_eq!(db.songs().unwrap()[0].heard, 0);
         assert_eq!(db.totals().unwrap().charted, 0);
         assert_eq!(db.history(1).unwrap()[0].ended_by.as_deref(), Some("skipped"));
+    }
+
+    #[test]
+    fn an_older_database_is_brought_up_to_date() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("old.db");
+        let db = with_files(&[found("music/a", 1, 5)]).copy_to(&path);
+        db.start_play(db.songs().unwrap()[0].track, From::Picked).unwrap();
+        db.0.execute_batch("DROP TABLE signals; PRAGMA user_version = 1;").unwrap();
+        drop(db);
+
+        let db = Db::open(&path).unwrap();
+        assert!(db.offers().unwrap().is_empty());
+        assert_eq!(db.totals().unwrap().plays, 1);
     }
 
     #[test]

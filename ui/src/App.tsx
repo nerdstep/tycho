@@ -10,13 +10,14 @@ import { Player } from './components/Player'
 import { FailedFiles, Problem } from './components/Problem'
 import { Results } from './components/Results'
 import { Button } from './components/ui/button'
-import { RunContext, useLibrary, useSearch, useSongs } from './lib/state'
+import { RunContext, useLibrary, useSearch, useSignal, useSongs } from './lib/state'
 import { cn } from './lib/utils'
 
 export function App() {
   const [failed, setFailed] = useState<string | null>(null)
   const { library, places, scan, sky, reload } = useLibrary(setFailed)
   const songs = useSongs()
+  const signal = useSignal(library, setFailed)
   const [query, setQuery] = useState('')
   const matches = useSearch(query, library)
   const [opened, setOpened] = useState<number | null>(null)
@@ -131,6 +132,7 @@ export function App() {
               )}
               <Albums
                 albums={library.albums}
+                signal={signal}
                 sky={sky}
                 playing={songs.current?.album}
                 hidden={album !== undefined || matches !== null}

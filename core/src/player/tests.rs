@@ -350,7 +350,9 @@ fn it_goes_on_after_the_device_breaks() {
     setup.fake.breaker.lock().unwrap().as_ref().unwrap().broke();
     let ends = setup.ends();
     assert_eq!(ends[0].1, Ended::Finished);
-    assert!(ends[0].2.abs_diff(8000) <= 100, "{}", ends[0].2);
+    // The fake device plays 50 ms at a time, and a few of those can fall between two looks at it.
+    // With a real one, that's 10 ms each.
+    assert!(ends[0].2.abs_diff(8000) <= 250, "{}", ends[0].2);
     assert_eq!(setup.fake.opened.load(Relaxed), 2);
 }
 

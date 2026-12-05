@@ -1,11 +1,12 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import type { Album } from '@/api'
+import type { Album, Signal } from '@/api'
 import { count, number } from '@/lib/format'
 import { chartedOf, isFading } from '@/lib/stars'
 import type { Sky } from '@/lib/state'
 import { cn } from '@/lib/utils'
 
+import { SignalCard } from './SignalCard'
 import { GRID, Tile } from './Tile'
 
 type Show = 'all' | 'uncharted' | 'fading'
@@ -36,6 +37,7 @@ function groupOf(album: Album, sort: Sort) {
 /** The whole library. */
 export const Albums = memo(function Albums({
   albums,
+  signal,
   sky,
   playing,
   hidden,
@@ -43,6 +45,7 @@ export const Albums = memo(function Albums({
 }: {
   /** By artist and year. */
   albums: Album[]
+  signal: Signal | null
   sky: Sky
   /** The album that's playing. */
   playing: number | null | undefined
@@ -75,6 +78,7 @@ export const Albums = memo(function Albums({
     })
   }, [albums, sky, show, sort])
   const groups = shown.flatMap(({ group }) => group ?? [])
+  const offered = signal && albums.find((album) => album.id === signal.album)
 
   const change = (act: () => void) => {
     act()
@@ -87,6 +91,7 @@ export const Albums = memo(function Albums({
         ref={scroller}
         className="min-w-0 flex-1 overflow-y-auto pt-1 pr-2 pb-6 pl-3 [scrollbar-gutter:stable] wide:pl-5"
       >
+        {offered && <SignalCard album={offered} reason={signal.reason} sky={sky} onOpen={onOpen} />}
         <div className="mb-3.5 flex flex-wrap items-center gap-x-4 gap-y-1.5">
           <h1 className="mr-auto text-xl">
             {count(shown.length, 'album')}

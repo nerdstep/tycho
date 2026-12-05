@@ -73,7 +73,7 @@ impl AlbumView {
             id: album.id,
             title: album.title.clone(),
             artist: album.artist.clone(),
-            artist_key: album.artist_key(),
+            artist_key: album.artist_key.clone(),
             year: album.year,
             songs: album.songs.iter().filter_map(song).collect(),
         }

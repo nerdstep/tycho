@@ -17,6 +17,8 @@ pub struct Album {
     pub id: i64,
     pub title: String,
     pub artist: String,
+    /// The same for all spellings of the artist.
+    pub artist_key: String,
     pub year: Option<u16>,
     /// Songs without an album, put together because they share a folder.
     pub loose: bool,
@@ -25,9 +27,9 @@ pub struct Album {
 }
 
 impl Album {
-    /// The same for all spellings of the artist.
-    pub fn artist_key(&self) -> String {
-        names::key(&self.artist)
+    /// Whether its artist isn't really one.
+    pub fn is_compilation(&self) -> bool {
+        ["variousartists", "soundtrack", "originalsoundtrack"].contains(&&*self.artist_key)
     }
 }
 
@@ -69,7 +71,7 @@ impl Library {
         let mut albums: Vec<Album> = groups.into_values().map(album).collect();
         albums.sort_by_cached_key(|album| {
             let year = album.year.unwrap_or(u16::MAX);
-            (album.artist_key(), year, names::key(&album.title), album.id)
+            (album.artist_key.clone(), year, names::key(&album.title), album.id)
         });
 
         let songs: HashMap<i64, Song> = songs.into_iter().map(|song| (song.id, song)).collect();
@@ -112,6 +114,17 @@ impl Library {
 
     pub fn album_of(&self, song: i64) -> Option<&Album> {
         self.albums.get(*self.places.get(&song)?)
+    }
+
+    pub fn songs_of(&self, album: &Album) -> impl Iterator<Item = &Song> {
+        album.songs.iter().filter_map(|(_, id)| self.songs.get(id))
+    }
+
+    /// The album that starts with a track, or else one that has it.
+    pub fn album_with(&self, track: i64) -> Option<&Album> {
+        let is_first = |album: &&Album| self.song(album.id).is_some_and(|s| s.track == track);
+        let has_it = |album: &&Album| self.songs_of(album).any(|song| song.track == track);
+        self.albums.iter().find(is_first).or_else(|| self.albums.iter().find(has_it))
     }
 
     /// Albums whose title and artist have every word of `query`, and songs that it fits.
@@ -199,10 +212,12 @@ fn album(mut songs: Vec<(Option<u32>, &Song)>) -> Album {
         (times * 2 >= songs.len()).then_some(artist)
     });
     let is_someone = |artist: &String| !["va", "various"].contains(&&*names::key(artist));
+    let artist = artist.filter(is_someone).unwrap_or_else(|| "Various artists".into());
     Album {
         id: first.id,
         title,
-        artist: artist.filter(is_someone).unwrap_or_else(|| "Various artists".into()),
+        artist_key: names::key(&artist),
+        artist,
         year: most_common(songs.iter().filter_map(|(_, song)| song.tags.year)).map(|(y, _)| y),
         loose: first.tags.album.is_none(),
         songs: songs.iter().map(|(disc, song)| (*disc, song.id)).collect(),

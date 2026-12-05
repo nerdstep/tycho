@@ -45,7 +45,7 @@ What follows the current song, in order.
 _Avoid_: Queue, playlist
 
 **Picked**:
-Said of a play someone chose by song or album, as opposed to one from a shuffle or a suggestion.
+Said of a play someone chose by song or album, as opposed to one from a shuffle or the daily signal.
 
 **Shuffle**:
 Songs at random, uncharted ones first, that keep coming until something else is played or up next is cleared.
@@ -68,7 +68,7 @@ How recently a charted track was heard. An album is as bright as its stars are t
 
 **Fading**:
 Said of an album with charted stars that hasn't been heard for a month.
-_Avoid_: Forgotten, stale
+_Avoid_: Stale
 
 **Constellation**:
 What's drawn for an album without a cover, with one star for each song.
@@ -79,17 +79,22 @@ _Avoid_: Map, galaxy
 
 ## Rediscovering
 
-None of this is built yet.
+**Forgotten**:
+Said of an album that's uncharted or fading, and long enough to be a real album: not a single, nor a folder full of them.
 
 **Daily signal**:
-The one album Tycho suggests each day, with the reason for it.
+The one forgotten album Tycho offers each day, with the reason for it. A day starts at 4 in the morning.
 _Avoid_: Recommendation, album of the day
 
+**Answer**:
+What someone made of a signal: played, swapped for another one, or dismissed for today. Leaving it alone is fine too, and none of these is a verdict.
+_Avoid_: Response, feedback
+
 **Time dial**:
-Plays music from around a chosen release year.
+Plays music from around a chosen release year. Not built yet.
 
 **Verdict**:
-An explicit choice about a track: keep, rest or retire. A skip isn't one.
+An explicit choice about a track: keep, rest or retire. A skip isn't one. Not built yet.
 _Avoid_: Rating, like
 
 **Resting**:
