@@ -116,6 +116,23 @@ Left out of suggestions for a while.
 Left out of suggestions and the star field until it's brought back. The file stays.
 _Avoid_: Deleted, hidden
 
+## Tidying
+
+**Gap**:
+Something about an album, artist or song that its tags leave out or disagree on, such as a missing year or an artist spelled two ways.
+_Avoid_: Error, problem, issue
+
+**Suggestion**:
+What Tycho thinks fills a gap, and why: "8 of 10 songs say 1993."
+
+**Fix**:
+A change to what a file's tags say, decided in Tycho. It's shown in Tycho straight away, while the file stays as it was until the fix is applied.
+_Avoid_: Edit, correction
+
+**Applying**:
+Writing fixes into the files, which happens only when someone asks, after seeing every change. What the tags said before is kept, so it can be undone.
+_Avoid_: Saving, syncing
+
 ## On screen
 
 **Window**:

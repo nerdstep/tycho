@@ -16,8 +16,8 @@ Status: 4 December 2026. Tycho is a desktop app with a window, a tray icon and m
 
 ## What Tycho must stay
 
-- **Read-only.** It never changes, moves or deletes a music file. Tags included.
-- **Local.** No account and no telemetry. Listening history stays on the PC.
+- **Nothing changes without consent.** Tycho never changes, moves or deletes a music file, tags included, unless someone asked it to, after seeing what will change. What it changed can be put back.
+- **Local.** No account and no telemetry. Listening history stays on the PC. Looking things up online, by the names of artists and albums, needs one yes, once, and can be turned off again.
 - **Lean.** Like ROCI, its window is destroyed when closed. Target: under 50 MB of private memory while playing with the window closed.
 - **Relaxed.** No streaks, scores, badges or reminders. Not listening for a month costs nothing but a little starlight.
 
@@ -97,13 +97,37 @@ Known gap: the same song from an album and a compilation usually has two fingerp
 
 ### Untidy tags
 
-Tycho works around them and never edits them:
+Tycho works around them, and helps tidy them (see [Tidying](#tidying)):
 
 - **Genres and artists** are compared without case, punctuation, accents or a leading "The". A small table merges genres that mean the same, such as "Hip-Hop" and "Rap & Hip Hop".
 - **An album is a folder plus an album tag,** not an artist plus an album. Guest artists and compilations otherwise split albums: 503 albums instead of 388, with 142 of them down to one or two tracks.
 - **A disc set is one album,** whether its discs are called "The Wall [Disc 1]" or lie in folders called "CD1". That makes 382 of the 388.
 - **A missing title** falls back to the file name, and a missing artist to the folder.
 - **Loose songs, singles and folders full of them** are never the daily signal.
+
+## Tidying
+
+Tycho shows where tags have gaps, as the star field makes them plain to see: albums without a year in the hub, an artist split in two by spelling. Tools like Mp3tag show every field of every file, and leave the deciding to you. Tycho does the opposite: it finds the gaps that matter, suggests the answer and says why, and asks one question at a time.
+
+Measured on the collection it's designed against: 16 albums have no year at all, 9 disagree within themselves about the year and 8 about the genre, 16 artists are spelled more than one way, 96 songs have no title and 40 titles start with their track number, and 417 songs have no track number. That's about 60 decisions, not 5,161 files.
+
+- **One question at a time,** with a suggested answer and the evidence for it: "8 of 10 songs say 1993, 2 say 2004. 1993?" It can be taken, changed or skipped. A skipped one doesn't come back unless the tags change.
+- **The gaps people notice first come first:** what moves something in the star field or splits it, such as a missing year or an artist spelled two ways, before what only a tag editor would show, such as a missing album artist.
+- **Evidence from the library itself:** what most songs of an album agree on, the names of folders ("Artist - Album (1993)") and files ("03 - Title.mp3"), and how an artist is spelled on their other albums.
+- **Evidence from online, after one yes:** MusicBrainz for years, track lists and genres, and the Cover Art Archive for missing covers and albums that show their back first. Only the names of the artist and album are sent, and nothing about listening.
+- **A fix is kept in Tycho first.** It's shown everywhere in Tycho straight away, and the file stays as it was. Fixes are undone one by one, or all at once.
+- **Applying fixes writes them into the files,** only when someone asks, after a list of every file and what will change in it. The tags they replace are kept, so applying can be undone too. Writing tags doesn't change a track's fingerprint, which is of the audio, so its history stays.
+
+### Fixes and skips
+
+```sql
+-- History: rows are never deleted
+fixes  (id, path, field, value, before, source, decided_at, applied_at, undone_at)
+skips  (id, gap, decided_at)  -- a gap that was left as it is, by what it was about
+```
+
+- **A fix belongs to a file,** as tags do. `before` is what the tag said, kept for undoing. `source` is where the suggestion came from: the album, the folder, the file name, the artist, MusicBrainz, or someone typing it.
+- **A gap is known by what it's about,** such as "the year of this album", so skipping survives a rescan, but not a change to the tags it was about.
 
 ## Design
 
@@ -197,7 +221,15 @@ Done when it's the player used every day.
 - [ ] Fading, tuned against real history
 - [ ] The time dial
 
-### 3. Drift
+### 3. Tidy
+
+- [ ] Find gaps from the library itself, ranked by what's noticed first
+- [ ] One question at a time, with a suggestion and the evidence
+- [ ] Fixes kept in Tycho, shown everywhere, undone one by one
+- [ ] Apply fixes to the files, after a list of the changes, and undo that
+- [ ] Look up years, track lists, genres and covers online, after one yes
+
+### 4. Drift
 
 - [ ] Work out tempo, energy and timbre from the audio while idle
 - [ ] A map by sound, and paths between two tracks
@@ -211,4 +243,4 @@ Done when it's the player used every day.
 ## Open questions
 
 - How fast should a star fade? Start with a guess, and change it once there's some history.
-- Should the star field show the map by sound from milestone 3 as another layout, or replace the regions?
+- Should the star field show the map by sound from milestone 4 as another layout, or replace the regions?
