@@ -117,6 +117,8 @@ pub fn run() {
             tidy::accept_gap,
             tidy::skip_gap,
             tidy::undo_fixes,
+            tidy::plan_writing,
+            tidy::apply_fixes,
         ])
         .setup(move |app| {
             let folder = match test_folder {

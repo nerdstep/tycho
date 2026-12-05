@@ -91,6 +91,11 @@ impl Field {
     }
 }
 
+/// Writes fixes into a file, and puts it back as it was if that goes wrong. See `tags::write`.
+pub fn write(path: &Path, fixes: &[(Field, Option<&str>)]) -> anyhow::Result<()> {
+    crate::tags::write(path, fixes)
+}
+
 /// What a fix would change in one file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]

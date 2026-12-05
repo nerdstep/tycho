@@ -484,6 +484,25 @@ impl Db {
         Ok(())
     }
 
+    /// Undoes these fixes.
+    pub fn undo(&mut self, ids: &[i64]) -> Result<()> {
+        self.each(ids, "UPDATE fixes SET undone_at = ?2 WHERE id = ?1")
+    }
+
+    /// Says these fixes were written into their files.
+    pub fn applied(&mut self, ids: &[i64]) -> Result<()> {
+        self.each(ids, "UPDATE fixes SET applied_at = ?2 WHERE id = ?1")
+    }
+
+    fn each(&mut self, ids: &[i64], sql: &str) -> Result<()> {
+        let at = now();
+        let tx = self.0.transaction()?;
+        for id in ids {
+            tx.execute(sql, params![id, at])?;
+        }
+        Ok(tx.commit()?)
+    }
+
     /// Leaves a gap as it is.
     pub fn skip(&self, gap: &str) -> Result<()> {
         self.0.execute(

@@ -1,14 +1,16 @@
 //! What a file says about itself.
 
-use std::path::Path;
+use std::{fs, path::Path};
 
-use anyhow::Result;
+use anyhow::{Context, Result, ensure};
 use lofty::{
-    config::ParseOptions,
+    config::{ParseOptions, WriteOptions},
     file::{AudioFile, TaggedFileExt},
     probe::Probe,
-    tag::{Accessor, ItemKey, Tag},
+    tag::{Accessor, ItemKey, Tag, TagType, items::Timestamp},
 };
+
+use crate::{fingerprint::fingerprint, tidy::Field};
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Tags {
@@ -59,6 +61,91 @@ pub fn read(path: &Path) -> Result<Tags> {
     })
 }
 
+/// Writes fixes into a file: each tag set to a value, or taken away. Every kind of tag in the
+/// file gets them, so an older one can't still show the old value. If the audio comes out any
+/// different, or writing fails halfway, the file is put back as it was.
+pub fn write(path: &Path, changes: &[(Field, Option<&str>)]) -> Result<()> {
+    let original = fs::read(path).context("reading it failed")?;
+    let before = fingerprint(path)?;
+    let written = write_tags(path, changes).and_then(|()| {
+        let after = fingerprint(path)?;
+        ensure!(after == before, "its audio came out different, so it was put back");
+        Ok(())
+    });
+    if let Err(e) = written {
+        fs::write(path, &original).context("putting it back failed")?;
+        return Err(e);
+    }
+    Ok(())
+}
+
+fn write_tags(path: &Path, changes: &[(Field, Option<&str>)]) -> Result<()> {
+    // Pictures too, or they'd be lost when the tags are written back.
+    let mut file = Probe::open(path)?.guess_file_type()?.read()?;
+    let primary = file.primary_tag_type();
+    if file.tag(primary).is_none() {
+        file.insert_tag(Tag::new(primary));
+    }
+    let kinds: Vec<TagType> = file.tags().iter().map(Tag::tag_type).collect();
+    for kind in kinds {
+        let Some(tag) = file.tag_mut(kind) else { continue };
+        let is_primary = kind == primary;
+        for (field, value) in changes {
+            // An older kind of tag only gets what it has already, so it doesn't contradict.
+            if is_primary || has(tag, *field) {
+                set(tag, *field, *value)?;
+            }
+        }
+    }
+    file.save_to_path(path, WriteOptions::default()).context("writing its tags failed")?;
+    Ok(())
+}
+
+fn has(tag: &Tag, field: Field) -> bool {
+    match field {
+        Field::Year => [ItemKey::RecordingDate, ItemKey::Year, ItemKey::ReleaseDate]
+            .into_iter()
+            .any(|key| tag.get_string(key).is_some()),
+        Field::Number => tag.track().is_some(),
+        _ => tag.get_string(key(field)).is_some(),
+    }
+}
+
+fn key(field: Field) -> ItemKey {
+    match field {
+        Field::Title => ItemKey::TrackTitle,
+        Field::Artist => ItemKey::TrackArtist,
+        Field::AlbumArtist => ItemKey::AlbumArtist,
+        Field::Album => ItemKey::AlbumTitle,
+        Field::Genre => ItemKey::Genre,
+        Field::Year => ItemKey::RecordingDate,
+        Field::Number => ItemKey::TrackNumber,
+    }
+}
+
+fn set(tag: &mut Tag, field: Field, value: Option<&str>) -> Result<()> {
+    match (field, value) {
+        (Field::Year, Some(year)) => {
+            let year: u16 = year.trim().parse().context("a year has to be a number")?;
+            tag.remove_key(ItemKey::ReleaseDate);
+            tag.set_date(Timestamp { year, ..Timestamp::default() });
+        }
+        (Field::Year, None) => {
+            tag.remove_date();
+            tag.remove_key(ItemKey::ReleaseDate);
+        }
+        (Field::Number, Some(number)) => {
+            tag.set_track(number.trim().parse().context("a track number has to be a number")?);
+        }
+        (Field::Number, None) => tag.remove_track(),
+        (field, Some(text)) => {
+            tag.insert_text(key(field), text.to_owned());
+        }
+        (field, None) => tag.remove_key(key(field)),
+    }
+    Ok(())
+}
+
 /// The year a date starts with, if it can be one.
 fn year(date: &str) -> Option<u16> {
     date.get(..4)?.parse().ok().filter(|year| (1900..2100).contains(year))
@@ -66,7 +153,66 @@ fn year(date: &str) -> Option<u16> {
 
 #[cfg(test)]
 mod tests {
-    use super::year;
+    use super::*;
+
+    /// A second of a tone, as a WAV file without tags.
+    fn wav(path: &Path) {
+        let samples: Vec<u8> = (0..44_100)
+            .flat_map(|i| (((i as f32 * 0.06).sin() * 8000.0) as i16).to_le_bytes())
+            .collect();
+        let mut file = b"RIFF".to_vec();
+        file.extend((36 + samples.len() as u32).to_le_bytes());
+        file.extend(b"WAVEfmt ");
+        file.extend(16u32.to_le_bytes());
+        file.extend(1u16.to_le_bytes());
+        file.extend(1u16.to_le_bytes());
+        file.extend(44_100u32.to_le_bytes());
+        file.extend(88_200u32.to_le_bytes());
+        file.extend(2u16.to_le_bytes());
+        file.extend(16u16.to_le_bytes());
+        file.extend(b"data");
+        file.extend((samples.len() as u32).to_le_bytes());
+        file.extend(samples);
+        fs::write(path, file).unwrap();
+    }
+
+    #[test]
+    fn fixes_are_written_and_the_audio_stays() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a.wav");
+        wav(&path);
+        let print = fingerprint(&path).unwrap();
+
+        let changes = [
+            (Field::Title, Some("Song")),
+            (Field::Artist, Some("Someone")),
+            (Field::Year, Some("1993")),
+            (Field::Number, Some("4")),
+        ];
+        write(&path, &changes).unwrap();
+        let tags = read(&path).unwrap();
+        assert_eq!(tags.title.as_deref(), Some("Song"));
+        assert_eq!(tags.artist.as_deref(), Some("Someone"));
+        assert_eq!(tags.year, Some(1993));
+        assert_eq!(tags.number, Some(4));
+        assert_eq!(fingerprint(&path).unwrap(), print);
+
+        // And taken away again.
+        write(&path, &[(Field::Year, None), (Field::Title, None)]).unwrap();
+        let tags = read(&path).unwrap();
+        assert_eq!((tags.year, tags.title), (None, None));
+        assert_eq!(tags.artist.as_deref(), Some("Someone"));
+    }
+
+    #[test]
+    fn a_file_that_cant_be_written_stays_as_it_was() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a.wav");
+        wav(&path);
+        let before = fs::read(&path).unwrap();
+        assert!(write(&path, &[(Field::Year, Some("not a year"))]).is_err());
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
 
     #[test]
     fn years_come_from_dates() {

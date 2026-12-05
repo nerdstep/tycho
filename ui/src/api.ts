@@ -143,6 +143,20 @@ export interface Decision {
   applied: number
 }
 
+/** One tag of one file, as it would be written. */
+export interface Planned {
+  path: string
+  field: Field
+  from: string | null
+  to: string | null
+}
+
+/** What came of writing into files. */
+export interface Written {
+  files: number
+  failed: { path: string; why: string }[]
+}
+
 export interface Tidy {
   /** The most noticed first. */
   gaps: Gap[]
@@ -176,8 +190,13 @@ export const api = {
   acceptGap: (key: string, value: string | null = null) =>
     invoke<void>('accept_gap', { key, value }),
   skipGap: (key: string) => invoke<void>('skip_gap', { key }),
-  /** One decision, or all of them. */
-  undoFixes: (at: number | null = null) => invoke<void>('undo_fixes', { at }),
+  /** One decision, or all of them. What was applied is written back into the files. */
+  undoFixes: (at: number | null = null) => invoke<Written>('undo_fixes', { at }),
+  /** What applying, or undoing what was applied, would write into the files. */
+  planWriting: (at: number | null, undoing: boolean) =>
+    invoke<Planned[]>('plan_writing', { at, undoing }),
+  /** Writes the fixes of one decision, or of all of them, into their files. */
+  applyFixes: (at: number | null = null) => invoke<Written>('apply_fixes', { at }),
 
   getPlayer: () => invoke<{ songs: Songs; progress: Progress }>('get_player'),
   play: (songs: number[]) => invoke<void>('play', { songs }),

@@ -1,7 +1,23 @@
-import { ArrowLeft, ArrowRight, Check, Pencil, Undo2 } from 'lucide-react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  FileCheck,
+  HardDriveDownload,
+  Pencil,
+  Undo2,
+} from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
-import { api, type Change, type Gap, type Tidy } from '@/api'
+import {
+  api,
+  type Change,
+  type Field,
+  type Gap,
+  type Planned,
+  type Tidy,
+  type Written,
+} from '@/api'
 import { Button } from '@/components/ui/button'
 import { smallCover } from '@/lib/covers'
 import { count, number } from '@/lib/format'
@@ -45,7 +61,8 @@ export function TidyPage({
   const run = useRun()
   const [gap] = tidy.gaps
   const next = tidy.gaps.slice(1, 4)
-  const fixed = tidy.decisions.reduce((sum, decision) => sum + decision.fixes, 0)
+  /** What came of the last writing into files, until it's put away. */
+  const [written, setWritten] = useState<Outcome | null>(null)
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-3 pt-1 pb-8 wide:px-5">
@@ -104,39 +121,9 @@ export function TidyPage({
         </section>
       )}
 
+      {written && <Result {...written} onClose={() => setWritten(null)} />}
       {tidy.decisions.length > 0 && (
-        <section aria-labelledby="fixed" className="mt-8 max-w-2xl">
-          <div className="mb-2 flex items-center justify-between gap-3">
-            <h2 id="fixed" className="text-lg">
-              Fixed in Tycho
-              <span className="ml-2 font-sans text-sm text-muted-foreground">
-                {count(fixed, 'tag')}, not in your files yet
-              </span>
-            </h2>
-            <Button variant="ghost" size="sm" onClick={() => run(() => api.undoFixes())}>
-              <Undo2 />
-              Undo all
-            </Button>
-          </div>
-          <ul className="divide-y rounded-xl border bg-card">
-            {tidy.decisions.map((decision) => (
-              <li key={decision.at} className="flex items-center gap-3 px-3.5 py-2">
-                <Check className="size-4 shrink-0 text-data" />
-                <span className="min-w-0 flex-1 truncate">{decision.about}</span>
-                <span className="shrink-0 text-[13px] text-muted-foreground tabular-nums">
-                  {count(decision.fixes, 'tag')} · {ago(decision.at, sky.now)}
-                </span>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => run(() => api.undoFixes(decision.at))}
-                >
-                  Undo
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </section>
+        <Fixed tidy={tidy} sky={sky} onChange={onChange} onWritten={setWritten} />
       )}
     </div>
   )
@@ -308,3 +295,268 @@ function Changes({ changes }: { changes: Change[] }) {
 }
 
 const fileName = (path: string) => path.split(/[\\/]/).at(-1) ?? path
+
+/** What each tag is called, for people. */
+const FIELDS: Record<Field, string> = {
+  title: 'Title',
+  artist: 'Artist',
+  albumArtist: 'Album artist',
+  album: 'Album',
+  genre: 'Genre',
+  year: 'Year',
+  number: 'Track number',
+}
+
+/** About to be written into the files, once someone has seen it. */
+interface Writing {
+  /** One decision, or all of them. */
+  at: number | null
+  undoing: boolean
+  plan: Planned[]
+}
+
+/** What came of writing into files, and whether it was putting things back. */
+interface Outcome {
+  written: Written
+  undoing: boolean
+}
+
+/** What was decided, whether it's in the files yet, and the ways to apply or undo it. */
+function Fixed({
+  tidy,
+  sky,
+  onChange,
+  onWritten,
+}: {
+  tidy: Tidy
+  sky: Sky
+  onChange: () => void
+  onWritten: (outcome: Outcome) => void
+}) {
+  const run = useRun()
+  const [writing, setWriting] = useState<Writing | null>(null)
+  const fixes = tidy.decisions.reduce((sum, decision) => sum + decision.fixes, 0)
+  const applied = tidy.decisions.reduce((sum, decision) => sum + decision.applied, 0)
+
+  /** Shows what would be written first. Undoing what's only in Tycho needs nothing written. */
+  const ask = (at: number | null, undoing: boolean) =>
+    run(async () => {
+      const plan = await api.planWriting(at, undoing)
+      if (plan.length > 0) setWriting({ at, undoing, plan })
+      else if (undoing) await api.undoFixes(at)
+    })
+  const write = ({ at, undoing }: Writing) =>
+    run(async () => {
+      setWriting(null)
+      const result = await (undoing ? api.undoFixes(at) : api.applyFixes(at))
+      onWritten({ written: result, undoing })
+      onChange()
+    })
+
+  return (
+    <section aria-labelledby="fixed" className="mt-8 max-w-2xl">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <h2 id="fixed" className="text-lg">
+          Fixed
+          <span className="ml-2 font-sans text-sm text-muted-foreground">
+            {count(fixes, 'tag')}, {applied === 0 ? 'none' : number(applied)} in your files
+          </span>
+        </h2>
+        <div className="flex gap-1">
+          {applied < fixes && (
+            <Button variant="outline" size="sm" onClick={() => ask(null, false)}>
+              <HardDriveDownload />
+              Apply all
+            </Button>
+          )}
+          <Button variant="ghost" size="sm" onClick={() => ask(null, true)}>
+            <Undo2 />
+            Undo all
+          </Button>
+        </div>
+      </div>
+
+      <ul className="divide-y rounded-xl border bg-card">
+        {tidy.decisions.map((decision) => {
+          const inFiles = decision.applied === decision.fixes
+          return (
+            <li key={decision.at} className="flex items-center gap-3 py-1.5 pr-1.5 pl-3.5">
+              {inFiles ? (
+                <FileCheck className="size-4 shrink-0 text-data" />
+              ) : (
+                <Check className="size-4 shrink-0 text-muted-foreground" />
+              )}
+              <span className="min-w-0 flex-1">
+                <span className="block truncate">{decision.about}</span>
+                <span className="block text-[13px] text-muted-foreground tabular-nums">
+                  {count(decision.fixes, 'tag')} ·{' '}
+                  {inFiles
+                    ? 'in your files'
+                    : decision.applied > 0
+                      ? `${number(decision.applied)} in your files`
+                      : 'in Tycho'}{' '}
+                  · {ago(decision.at, sky.now)}
+                </span>
+              </span>
+              {!inFiles && (
+                <Button variant="outline" size="sm" onClick={() => ask(decision.at, false)}>
+                  Apply
+                </Button>
+              )}
+              <Button variant="ghost" size="sm" onClick={() => ask(decision.at, true)}>
+                Undo
+              </Button>
+            </li>
+          )
+        })}
+      </ul>
+
+      {writing && (
+        <Review
+          writing={writing}
+          onWrite={() => write(writing)}
+          onCancel={() => setWriting(null)}
+        />
+      )}
+    </section>
+  )
+}
+
+/** Every file and tag that would be written, before anything is. */
+function Review({
+  writing,
+  onWrite,
+  onCancel,
+}: {
+  writing: Writing
+  onWrite: () => void
+  onCancel: () => void
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const cancel = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    dialog.current?.showModal()
+    // Not the button that writes, so Enter can't do that by accident.
+    cancel.current?.focus()
+  }, [])
+  const files = Map.groupBy(writing.plan, (planned) => planned.path)
+  const folders = Map.groupBy(files.keys(), folderOf)
+  const changes = count(writing.plan.length, 'change')
+  const title = writing.undoing
+    ? `Put back ${changes} in ${count(files.size, 'file')}?`
+    : `Write ${changes} into ${count(files.size, 'file')}?`
+
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby="review"
+      onCancel={onCancel}
+      // Escape closes this, and nothing behind it.
+      onKeyDown={(e) => e.key === 'Escape' && e.stopPropagation()}
+      className="m-auto flex max-h-[min(80vh,44rem)] w-[min(92vw,40rem)] flex-col rounded-xl border bg-popover p-0 text-foreground shadow-[0_24px_64px_rgb(0_0_0/0.6)] backdrop:bg-background/70 backdrop:backdrop-blur-[2px]"
+    >
+      <div className="border-b p-5 pb-4">
+        <h2 id="review" className="text-xl">
+          {title}
+        </h2>
+        <p className="mt-1.5 text-muted-foreground">
+          {writing.undoing
+            ? 'What these tags said before is written back into the files.'
+            : 'Only these tags change. Tycho checks that the music itself stays the same, and leaves a file as it was if anything goes wrong.'}{' '}
+          It can be undone.
+        </p>
+      </div>
+      <ul className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
+        {[...folders].map(([folder, paths]) => (
+          <li key={folder}>
+            <p className="mb-1.5 truncate text-[13px] text-muted-foreground" title={folder}>
+              {fileName(folder)}
+            </p>
+            <ul className="space-y-2.5">
+              {paths.map((path) => (
+                <FileChanges key={path} path={path} planned={files.get(path) ?? []} />
+              ))}
+            </ul>
+          </li>
+        ))}
+      </ul>
+      <div className="flex justify-end gap-2 border-t p-4">
+        <Button ref={cancel} variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button onClick={onWrite}>
+          <HardDriveDownload />
+          {writing.undoing ? 'Put back' : 'Write'} {count(files.size, 'file')}
+        </Button>
+      </div>
+    </dialog>
+  )
+}
+
+/** The tags of one file that would be written. */
+function FileChanges({ path, planned }: { path: string; planned: Planned[] }) {
+  return (
+    <li>
+      <p className="truncate font-medium" title={path}>
+        {fileName(path)}
+      </p>
+      <ul className="space-y-0.5">
+        {planned.map((one) => (
+          <li
+            key={one.field}
+            className="grid grid-cols-[7rem_minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-[13px]"
+          >
+            <span className="text-muted-foreground">{FIELDS[one.field]}</span>
+            <span className="truncate text-muted-foreground">{one.from ?? '—'}</span>
+            <ArrowRight className="size-3.5 text-muted-foreground" />
+            <span className="truncate">{one.to ?? '—'}</span>
+          </li>
+        ))}
+      </ul>
+    </li>
+  )
+}
+
+/** What came of writing, until it's put away. */
+function Result({
+  written,
+  undoing,
+  onClose,
+}: {
+  written: Written
+  undoing: boolean
+  onClose: () => void
+}) {
+  const done = `${undoing ? 'Put back' : 'Wrote'} ${count(written.files, 'file')}.`
+  return (
+    <output
+      className={cn(
+        'mt-6 block max-w-2xl rounded-xl border p-3.5',
+        written.failed.length > 0 ? 'border-warning/40 bg-warning/5' : 'bg-card',
+      )}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <p>
+          {done}
+          {written.failed.length > 0 &&
+            ` ${count(written.failed.length, 'file')} couldn’t be written, and stayed as ${written.failed.length === 1 ? 'it was' : 'they were'}. Their fixes are still in Tycho.`}
+        </p>
+        <Button variant="ghost" size="sm" onClick={onClose}>
+          OK
+        </Button>
+      </div>
+      {written.failed.length > 0 && (
+        <ul className="mt-2 space-y-1 text-[13px]">
+          {written.failed.map((failed) => (
+            <li key={failed.path}>
+              <span className="font-medium">{fileName(failed.path)}</span>
+              <span className="text-muted-foreground">: {failed.why}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </output>
+  )
+}
+
+const folderOf = (path: string) => path.split(/[\\/]/).slice(0, -1).join('\\')

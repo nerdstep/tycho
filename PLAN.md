@@ -119,6 +119,11 @@ Measured on the collection it's designed against: 16 albums have no year at all,
 - **Evidence from online, after one yes:** MusicBrainz for years, track lists and genres, and the Cover Art Archive for missing covers and albums that show their back first. Only the names of the artist and album are sent, and nothing about listening.
 - **A fix is kept in Tycho first.** It's shown everywhere in Tycho straight away, and the file stays as it was. Fixes are undone one by one, or all at once.
 - **Applying fixes writes them into the files,** only when someone asks, after a list of every file and what will change in it. The tags they replace are kept, so applying can be undone too. Writing tags doesn't change a track's fingerprint, which is of the audio, so its history stays.
+  - **Each decision can be applied on its own, or all at once,** and the list says whether each is only in Tycho or in the files. Undoing an applied one writes the old tags back, after the same kind of list.
+  - **Every kind of tag in a file gets the fix,** so an older one can't still show the old value. Pictures and everything else stay as they were.
+  - **A file is put back byte for byte** if writing fails halfway, or if its audio comes out any different, which its fingerprint shows. A file that's playing isn't written. Either way the fix stays in Tycho, and the list says why.
+  - **The files are read again afterwards,** so the library has what they say now.
+  - Tried on copies of three albums: 17 files written and put back again, each keeping its track and its cover.
 
 ### Fixes and skips
 
@@ -229,7 +234,7 @@ Done when it's the player used every day.
 - [x] Find gaps from the library itself, ranked by what's noticed first
 - [x] One question at a time, with a suggestion and the evidence
 - [x] Fixes kept in Tycho, shown everywhere, undone one by one
-- [ ] Apply fixes to the files, after a list of the changes, and undo that
+- [x] Apply fixes to the files, after a list of the changes, and undo that
 - [ ] Look up years, track lists, genres and covers online, after one yes
 
 ### 4. Drift
