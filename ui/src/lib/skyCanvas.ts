@@ -21,7 +21,7 @@ import type { Sky } from './state'
 /** How long the opening sweep takes. */
 const SWEEP_MS = 1300
 /** And when switching back to it, so it doesn't keep anyone waiting. */
-const QUICK_SWEEP_MS = 500
+const QUICK_SWEEP_MS = 800
 /** And the flare of a star that was just charted. */
 const FLARE_MS = 1800
 /** A sonar pulse goes out from the core every so often while music is looked for, taking this

@@ -672,20 +672,49 @@ export function paintOver(
   }
 
   if (marks.reveal < 1) {
-    const angle = marks.reveal * 2 * Math.PI - Math.PI / 2
-    const trail = ctx.createConicGradient(angle - 0.9, middle.x, middle.y)
-    trail.addColorStop(0, fade(c.data, 0))
-    trail.addColorStop(0.9 / (2 * Math.PI), fade(c.data, 0.16))
-    trail.addColorStop(0.9 / (2 * Math.PI) + 0.001, fade(c.data, 0))
-    ctx.fillStyle = trail
-    ctx.beginPath()
-    ctx.arc(middle.x, middle.y, f.scale, 0, 2 * Math.PI)
-    ctx.fill()
+    const sweep = marks.reveal * 2 * Math.PI
+    if (f.flat) {
+      const angle = sweep - Math.PI / 2
+      const trail = ctx.createConicGradient(angle - 0.9, middle.x, middle.y)
+      trail.addColorStop(0, fade(c.data, 0))
+      trail.addColorStop(0.9 / (2 * Math.PI), fade(c.data, 0.16))
+      trail.addColorStop(0.9 / (2 * Math.PI) + 0.001, fade(c.data, 0))
+      ctx.fillStyle = trail
+      ctx.beginPath()
+      ctx.arc(middle.x, middle.y, f.scale, 0, 2 * Math.PI)
+      ctx.fill()
+    } else {
+      // In a galaxy, the trail lies in its plane, in slices that fade behind the beam.
+      const slices = 14
+      for (let k = 0; k < slices; k++) {
+        const [from, to] = [sweep - (0.9 * (k + 1)) / slices, sweep - (0.9 * k) / slices]
+        ctx.fillStyle = fade(c.data, 0.16 * (1 - k / slices))
+        ctx.beginPath()
+        ctx.moveTo(middle.x, middle.y)
+        for (let n = 0; n <= 24; n++) {
+          const at = polar(f, to, n / 24)
+          ctx.lineTo(at.x, at.y)
+        }
+        for (let n = 6; n >= 0; n--) {
+          const at = polar(f, from + ((to - from) * n) / 6, 1)
+          ctx.lineTo(at.x, at.y)
+        }
+        for (let n = 24; n >= 0; n--) {
+          const at = polar(f, from, n / 24)
+          ctx.lineTo(at.x, at.y)
+        }
+        ctx.fill()
+      }
+    }
+    // The beam, which winds along an arm in a galaxy like the stars it uncovers.
     ctx.strokeStyle = fade(c.data, 0.7)
     ctx.lineWidth = 1
     ctx.beginPath()
-    ctx.moveTo(middle.x, middle.y)
-    ctx.lineTo(middle.x + Math.cos(angle) * f.scale, middle.y + Math.sin(angle) * f.scale)
+    for (let n = 0; n <= (f.flat ? 1 : 32); n++) {
+      const at = polar(f, sweep, n / (f.flat ? 1 : 32))
+      if (n === 0) ctx.moveTo(at.x, at.y)
+      else ctx.lineTo(at.x, at.y)
+    }
     ctx.stroke()
     return
   }
