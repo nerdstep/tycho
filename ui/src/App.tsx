@@ -378,12 +378,12 @@ function useKeys({ onBack, onSearch }: { onBack: () => void; onSearch: () => voi
   }, [])
 }
 
-/** The station from the app's icon, with its ring. */
+/** The station from the app's icon, with its ring. The station keeps the icon's own orange. */
 const Mark = () => (
   <svg viewBox="0 0 64 64" className="hidden size-8.5 shrink-0 wide:block" aria-hidden>
     <g transform="rotate(-28 32 32)" fill="none" strokeWidth="5">
       <path d="M4 32a28 9 0 0 1 56 0" className="stroke-data" />
-      <circle cx="32" cy="32" r="18" className="fill-primary" />
+      <circle cx="32" cy="32" r="18" fill="#f0833f" />
       <path d="M4 32a28 9 0 0 0 56 0" className="stroke-background" strokeWidth="10" />
       <path d="M4 32a28 9 0 0 0 56 0" className="stroke-data" />
     </g>

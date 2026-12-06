@@ -135,8 +135,6 @@ uniform vec3 u_foreground;
 uniform vec3 u_star;
 uniform vec3 u_faded;
 uniform vec3 u_data;
-/** 1 when the sky is ink on paper, in light mode, and 0 when it's light on the night. */
-uniform float u_paper;
 
 out vec4 color;
 
@@ -159,43 +157,28 @@ void main() {
   }
 
   float b = v_bright;
+  // The soft light around it, which adds up where stars are close.
   float reach = v_core * (GLOW_BASE + GLOW_BRIGHT * b) * 0.5;
   float t = d / reach;
-
-  // Those heard in the last week or so shine with four points.
-  float points = 0.0;
-  if (b > 0.78) {
-    float spikeLength = v_core * (2.5 + 14.0 * (b - 0.78));
-    float spikeWidth = max(0.6, v_core * 0.28) * 0.5;
-    float across = min(abs(at.x), abs(at.y));
-    float along = max(abs(at.x), abs(at.y));
-    float spike = clamp(spikeWidth + 0.5 - across, 0.0, 1.0) * step(along, spikeLength);
-    points = spike * min(0.85, (b - 0.78) * 4.0);
-  }
-  // The star itself covers what's behind it.
-  vec3 middle = mix(u_faded, u_star, b);
-
-  if (u_paper > 0.5) {
-    // On paper nothing can glow, so it's drawn in ink, like a printed star chart: a dot as dark
-    // as it's bright, a faint wash of color around it, and its points in ink too.
-    float wash = t < 0.18 ? mix(0.9, 0.32, t / 0.18)
-      : t < 0.5 ? mix(0.32, 0.06, (t - 0.18) / 0.32)
-      : t < 1.0 ? mix(0.06, 0.0, (t - 0.5) / 0.5)
-      : 0.0;
-    wash = wash * (0.1 + 0.4 * b) * 0.6 + v_ping * 0.5 * clamp(1.0 - t, 0.0, 1.0);
-    vec4 ink = vec4(u_star * points, points) + vec4(u_data * wash, wash) * (1.0 - points);
-    color = vec4(middle, 1.0) * disc + ink * (1.0 - disc);
-    return;
-  }
-
-  // The soft light around it, which adds up where stars are close.
   vec3 light = t < 0.18 ? mix(u_star * 0.9, u_data * 0.32, t / 0.18)
     : t < 0.5 ? mix(u_data * 0.32, u_data * 0.06, (t - 0.18) / 0.32)
     : t < 1.0 ? mix(u_data * 0.06, vec3(0.0), (t - 0.5) / 0.5)
     : vec3(0.0);
   light *= 0.1 + 0.4 * b;
   light += u_data * v_ping * 0.5 * clamp(1.0 - t, 0.0, 1.0);
-  light += u_star * points;
+
+  // Those heard in the last week or so shine with four points.
+  if (b > 0.78) {
+    float spikeLength = v_core * (2.5 + 14.0 * (b - 0.78));
+    float spikeWidth = max(0.6, v_core * 0.28) * 0.5;
+    float across = min(abs(at.x), abs(at.y));
+    float along = max(abs(at.x), abs(at.y));
+    float spike = clamp(spikeWidth + 0.5 - across, 0.0, 1.0) * step(along, spikeLength);
+    light += u_star * spike * min(0.85, (b - 0.78) * 4.0);
+  }
+
+  // The star itself covers what's behind it.
+  vec3 middle = mix(u_faded, u_star, b);
   color = vec4(middle * disc + light * (1.0 - disc), disc);
 }
 `
@@ -240,7 +223,6 @@ in float v_strength;
 
 uniform vec3 u_uncharted;
 uniform vec3 u_data;
-uniform float u_paper;
 
 out vec4 color;
 
@@ -250,10 +232,7 @@ void main() {
   float alpha = exp(-d * d * 4.0) * (1.0 - smoothstep(0.8, 1.0, d)) * 0.07 * v_strength;
   // Bluer where the music is heard, dimmer and greyer where it's forgotten.
   vec3 tint = mix(u_data, u_uncharted, v_away) * (1.2 - 0.5 * v_away);
-  // Light adds up on the night. On paper it's a wash of ink instead, which covers, and half as
-  // strong, or it looks like smudges.
-  alpha *= 1.0 - 0.5 * u_paper;
-  color = vec4(tint * alpha, alpha * u_paper);
+  color = vec4(tint * alpha, 0.0);
 }
 `
 
@@ -515,7 +494,6 @@ export class StarLayer {
       gl.uniform1f(haze.uniform('u_reveal'), reveal)
       gl.uniform3fv(haze.uniform('u_uncharted'), rgb(c.uncharted))
       gl.uniform3fv(haze.uniform('u_data'), rgb(c.data))
-      gl.uniform1f(haze.uniform('u_paper'), c.paper ? 1 : 0)
       gl.bindVertexArray(haze.vertices)
       gl.drawArrays(gl.POINTS, 0, this.albums)
       gl.bindFramebuffer(gl.FRAMEBUFFER, null)
@@ -541,7 +519,6 @@ export class StarLayer {
     gl.uniform3fv(stars.uniform('u_star'), rgb(c.star))
     gl.uniform3fv(stars.uniform('u_faded'), rgb(c.starFaded))
     gl.uniform3fv(stars.uniform('u_data'), rgb(c.data))
-    gl.uniform1f(stars.uniform('u_paper'), c.paper ? 1 : 0)
     gl.bindVertexArray(stars.vertices)
     gl.drawElements(gl.POINTS, this.count, gl.UNSIGNED_INT, 0)
     gl.bindVertexArray(null)
