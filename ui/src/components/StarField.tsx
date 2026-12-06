@@ -1,3 +1,4 @@
+import { useIsDark } from '@nerdstep/medina/lib/color-scheme'
 import { Button } from '@nerdstep/medina/ui/button'
 import { FlaskConical, LocateFixed, Minus, Orbit, Play, Plus, X } from 'lucide-react'
 import {
@@ -96,6 +97,10 @@ export const StarField = memo(function StarField({
   useEffect(() => {
     if (entered > 0) canvas.sweepAgain()
   }, [canvas, entered])
+
+  // The sky is drawn in the theme's colors, which change with light and dark.
+  const isDark = useIsDark()
+  useEffect(() => canvas.recolor(isDark), [canvas, isDark])
 
   // A sonar for each time someone asks for music to be looked for, but only once. One asked for
   // while there was no star field, as the library was empty, brings in the whole sky.
@@ -326,7 +331,7 @@ export const StarField = memo(function StarField({
       )}
 
       {lit && (
-        <div className="absolute top-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border bg-card/95 py-1 pr-1 pl-3.5 text-[13px] shadow-[0_8px_24px_rgb(0_0_0/0.45)] backdrop-blur-sm">
+        <div className="absolute top-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border bg-card/95 py-1 pr-1 pl-3.5 text-[13px] shadow-[0_8px_24px_light-dark(rgb(0_0_0/0.12),rgb(0_0_0/0.45))] backdrop-blur-sm">
           <span>
             Albums by <span className="font-medium">{lit.name}</span>
             <span className="ml-1.5 text-data tabular-nums">{lit.count}</span>
@@ -416,7 +421,7 @@ function HoverCard({
   return (
     <div
       style={style}
-      className="pointer-events-none absolute z-10 flex w-max max-w-72 gap-3 rounded-lg border bg-popover/95 p-2.5 pr-3.5 shadow-[0_8px_24px_rgb(0_0_0/0.45)] backdrop-blur-sm"
+      className="pointer-events-none absolute z-10 flex w-max max-w-72 gap-3 rounded-lg border bg-popover/95 p-2.5 pr-3.5 shadow-[0_8px_24px_light-dark(rgb(0_0_0/0.12),rgb(0_0_0/0.45))] backdrop-blur-sm"
     >
       <Cover
         src={smallCover(album.id)}
@@ -461,7 +466,7 @@ function ChosenCard({
   return (
     <section
       aria-label={album.title}
-      className="absolute top-3 left-3 z-10 w-76 rounded-xl border bg-card/95 p-3.5 shadow-[0_12px_32px_rgb(0_0_0/0.5)] backdrop-blur-sm max-wide:right-3 max-wide:w-auto"
+      className="absolute top-3 left-3 z-10 w-76 rounded-xl border bg-card/95 p-3.5 shadow-[0_12px_32px_light-dark(rgb(0_0_0/0.14),rgb(0_0_0/0.5))] backdrop-blur-sm max-wide:right-3 max-wide:w-auto"
     >
       <div className="flex gap-3.5">
         <Cover

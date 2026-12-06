@@ -192,6 +192,11 @@ const polar = (f: Frame, angle: number, radius: number, z = 0) =>
 
 /** The palette, from the theme and styles.css, each as `#rrggbb`. */
 export interface Colors {
+  /**
+   * Whether the sky is ink on paper, in light mode, rather than light on the night. Light can't
+   * be added to paper, so what glows on the night is drawn in ink there.
+   */
+  paper: boolean
   background: string
   foreground: string
   muted: string
@@ -216,8 +221,10 @@ export function colors(): Colors {
     const [r, g, b] = getComputedStyle(probe).color.match(/\d+/g)!.map(Number)
     return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`
   }
+  const background = get('background')
   const palette = {
-    background: get('background'),
+    paper: rgb(background).reduce((sum, part) => sum + part) > 3 * 128,
+    background,
     foreground: get('foreground'),
     muted: get('muted-foreground'),
     border: get('border'),
@@ -272,15 +279,16 @@ export const grow = (f: Frame) => Math.min(3.2, f.view.zoom ** 0.5)
 export const coreOf = (f: Frame, star: Star, bright: number | null) =>
   (bright === null ? 0.8 : 1.15 + 1.6 * bright) * star.size * grow(f)
 
-let halo: HTMLCanvasElement | undefined
+let halo: { c: Colors; canvas: HTMLCanvasElement } | undefined
 
-/** The soft light around a charted star. */
+/** The soft light around a charted star, for the palette it's drawn in. */
 function glow(c: Colors) {
-  if (halo) return halo
-  halo = document.createElement('canvas')
-  halo.width = halo.height = 64
-  const ctx = halo.getContext('2d')
-  if (!ctx) return halo
+  if (halo?.c === c) return halo.canvas
+  halo = { c, canvas: document.createElement('canvas') }
+  const { canvas } = halo
+  canvas.width = canvas.height = 64
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return canvas
   const light = ctx.createRadialGradient(32, 32, 0, 32, 32, 32)
   light.addColorStop(0, fade(c.star, 0.9))
   light.addColorStop(0.18, fade(c.data, 0.32))
@@ -288,7 +296,7 @@ function glow(c: Colors) {
   light.addColorStop(1, fade(c.data, 0))
   ctx.fillStyle = light
   ctx.fillRect(0, 0, 64, 64)
-  return halo
+  return canvas
 }
 
 const SANS = "'DM Sans Variable', system-ui, sans-serif"
@@ -382,9 +390,9 @@ export function paintBack(ctx: CanvasRenderingContext2D, f: Frame, scene: Scene,
   ctx.fill()
   ctx.globalAlpha = 1
   if (f.lift > 0) {
-    // The light of the core.
+    // The light of the core. On paper, where a star is ink, it's only a faint wash of color.
     const core = ctx.createRadialGradient(middle.x, middle.y, 0, middle.x, middle.y, 0.5 * scale)
-    core.addColorStop(0, fade(c.star, 0.2 * f.lift))
+    core.addColorStop(0, c.paper ? fade(c.data, 0.1 * f.lift) : fade(c.star, 0.2 * f.lift))
     core.addColorStop(0.25, fade(c.data, 0.08 * f.lift))
     core.addColorStop(1, fade(c.data, 0))
     ctx.fillStyle = core
@@ -944,7 +952,8 @@ export function paintOver(
     const r = coreOf(f, chart.stars[star], 1)
     ring(at.x, at.y, r + 4 + (1 - (1 - t) ** 3) * 46, fade(c.star, (1 - t) ** 2), 1.5)
     const size = r * 26 * (1 - t) ** 2
-    ctx.globalCompositeOperation = 'lighter'
+    // Light adds up on the night. On paper, it's a blot of ink.
+    ctx.globalCompositeOperation = c.paper ? 'source-over' : 'lighter'
     ctx.drawImage(light, at.x - size / 2, at.y - size / 2, size, size)
     ctx.globalCompositeOperation = 'source-over'
   }

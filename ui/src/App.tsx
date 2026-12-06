@@ -19,6 +19,7 @@ import { IconButton } from './components/IconButton'
 import { Player } from './components/Player'
 import { FailedFiles, Problem } from './components/Problem'
 import { Results } from './components/Results'
+import { Settings } from './components/Settings'
 import { StarField } from './components/StarField'
 import { TidyPage } from './components/Tidy'
 import { RunContext, useLibrary, useSearch, useSignal, useSongs, useTidy } from './lib/state'
@@ -143,6 +144,7 @@ export function App() {
                 onChange={() => void reload()}
                 onScan={() => setSonar((n) => n + 1)}
               />
+              <Settings />
               <Button
                 variant="outline"
                 aria-label="Show what’s playing"

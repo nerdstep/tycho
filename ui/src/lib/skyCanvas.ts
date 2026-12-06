@@ -69,6 +69,8 @@ export class SkyCanvas {
   private chart: Chart | null = null
   private sky: Sky | null = null
   private c: Colors | null = null
+  /** Whether the colors are dark ones. */
+  private dark: boolean | null = null
   private pointed: Pointed = {
     playing: null,
     signal: null,
@@ -219,6 +221,14 @@ export class SkyCanvas {
   redraw() {
     this.dirty = true
     this.kick()
+  }
+
+  /** Reads the theme's colors again when light and dark change. */
+  recolor(isDark: boolean) {
+    if (isDark === this.dark) return
+    this.dark = isDark
+    this.c = null
+    this.redraw()
   }
 
   flare(star: number) {
