@@ -1,15 +1,15 @@
-import { FolderPlus, FolderSearch, Folders as Icon, RefreshCw, Trash2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
-
-import { api, type Scan } from '@/api'
-import { Button } from '@/components/ui/button'
+import { Button } from '@nerdstep/medina/ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
+} from '@nerdstep/medina/ui/dropdown-menu'
+import { FolderPlus, FolderSearch, Folders as Icon, RefreshCw, Trash2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
+
+import { api, type Scan } from '@/api'
 import { number } from '@/lib/format'
 import { useRun } from '@/lib/state'
 

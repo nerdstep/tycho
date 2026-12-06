@@ -1,3 +1,4 @@
+import { Button } from '@nerdstep/medina/ui/button'
 import {
   LayoutGrid,
   Library as LibraryIcon,
@@ -20,7 +21,6 @@ import { FailedFiles, Problem } from './components/Problem'
 import { Results } from './components/Results'
 import { StarField } from './components/StarField'
 import { TidyPage } from './components/Tidy'
-import { Button } from './components/ui/button'
 import { RunContext, useLibrary, useSearch, useSignal, useSongs, useTidy } from './lib/state'
 import { cn } from './lib/utils'
 

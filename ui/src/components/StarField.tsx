@@ -1,3 +1,4 @@
+import { Button } from '@nerdstep/medina/ui/button'
 import { FlaskConical, LocateFixed, Minus, Orbit, Play, Plus, X } from 'lucide-react'
 import {
   memo,
@@ -11,7 +12,6 @@ import {
 } from 'react'
 
 import { api, type Album, type Item, type Signal } from '@/api'
-import { Button } from '@/components/ui/button'
 import { smallCover } from '@/lib/covers'
 import { number } from '@/lib/format'
 import { pretend } from '@/lib/pretend'

@@ -1,7 +1,7 @@
+import { Button } from '@nerdstep/medina/ui/button'
 import type { LucideIcon } from 'lucide-react'
 import type { ComponentProps } from 'react'
 
-import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 

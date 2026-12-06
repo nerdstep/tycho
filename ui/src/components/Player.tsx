@@ -1,8 +1,8 @@
+import { Button } from '@nerdstep/medina/ui/button'
 import { Pause, Play, RefreshCw, SkipBack, SkipForward, Volume2, X } from 'lucide-react'
 import { useState } from 'react'
 
 import { api, type Album, type Item, type Progress, type Signal, type Songs } from '@/api'
-import { Button } from '@/components/ui/button'
 import { largeCover } from '@/lib/covers'
 import { clock } from '@/lib/format'
 import { ago, albumBrightness } from '@/lib/stars'

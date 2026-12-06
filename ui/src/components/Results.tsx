@@ -1,5 +1,6 @@
+import { Button } from '@nerdstep/medina/ui/button'
+
 import { api, type Matches } from '@/api'
-import { Button } from '@/components/ui/button'
 import { count, number } from '@/lib/format'
 import { useRun, type Places, type Sky } from '@/lib/state'
 import { cn } from '@/lib/utils'

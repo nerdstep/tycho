@@ -1,3 +1,4 @@
+import { Button } from '@nerdstep/medina/ui/button'
 import {
   ArrowLeft,
   ArrowRight,
@@ -25,7 +26,6 @@ import {
   type Tidy,
   type Written,
 } from '@/api'
-import { Button } from '@/components/ui/button'
 import { smallCover } from '@/lib/covers'
 import { count, number } from '@/lib/format'
 import { ago } from '@/lib/stars'

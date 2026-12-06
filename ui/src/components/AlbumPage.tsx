@@ -1,8 +1,8 @@
+import { Button } from '@nerdstep/medina/ui/button'
 import { ArrowLeft, ListPlus, ListStart, Play } from 'lucide-react'
 import { Fragment } from 'react'
 
 import { api, type Album } from '@/api'
-import { Button } from '@/components/ui/button'
 import { largeCover } from '@/lib/covers'
 import { count, span } from '@/lib/format'
 import { chartedOf } from '@/lib/stars'

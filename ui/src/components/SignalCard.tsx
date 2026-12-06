@@ -1,7 +1,7 @@
+import { Button } from '@nerdstep/medina/ui/button'
 import { Play, RefreshCw, X } from 'lucide-react'
 
 import { api, type Album } from '@/api'
-import { Button } from '@/components/ui/button'
 import { smallCover } from '@/lib/covers'
 import { useRun, type Sky } from '@/lib/state'
 import { cn } from '@/lib/utils'
