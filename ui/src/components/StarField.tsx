@@ -22,7 +22,7 @@ import { useRun, type Sky } from '@/lib/state'
 import { cn } from '@/lib/utils'
 
 import { Cover } from './Cover'
-import { IconButton } from './IconButton'
+import { IconButton, Night } from './IconButton'
 import { SPARK, StarRow } from './Stars'
 
 /** The whole library as stars. */
@@ -198,199 +198,203 @@ export const StarField = memo(function StarField({
 
   return (
     // A night sky whatever the Theme setting says: `dark` gives it, and everything on it, the
-    // theme's dark colors.
-    <div
-      className={cn(
-        'dark relative min-h-0 flex-1 overflow-hidden bg-background text-foreground',
-        hidden && 'hidden',
-      )}
-    >
-      {/* A canvas can't have buttons for its stars. The keys below stand in for them. */}
-      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
+    // theme's dark colors. `Night` tells the tooltips, which are drawn outside of it.
+    <Night value>
       <div
-        ref={box}
-        // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-        tabIndex={0}
-        role="application"
-        aria-roledescription="star field"
-        aria-label={`Star field of ${number(chart.stars.length)} tracks, ${number(charted)} charted. The oldest music is in the middle, the newest at the rim, and each family of genres has its own region. Arrow keys move, and with Shift lean it back and turn it. Plus and minus zoom, 0 goes back, T switches to a galaxy and back.`}
         className={cn(
-          'absolute inset-0 touch-none outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset',
-          !hover ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
+          'dark relative min-h-0 flex-1 overflow-hidden bg-background text-foreground',
+          hidden && 'hidden',
         )}
-        onContextMenu={(e) => e.preventDefault()}
-        onPointerDown={(e) => {
-          // The same everywhere: dragging moves it, and the right button, or the left one with
-          // Shift, leans it back into a galaxy and turns it.
-          const turning = e.button === 2 || (e.button === 0 && e.shiftKey)
-          if (e.button !== 0 && !turning) return
-          drag.current = { x: e.clientX, y: e.clientY, far: 0, turning }
-          e.currentTarget.setPointerCapture(e.pointerId)
-        }}
-        onPointerMove={(e) => {
-          const held = drag.current
-          if (held) {
-            const [dx, dy] = [e.clientX - held.x, e.clientY - held.y]
-            held.far += Math.abs(dx) + Math.abs(dy)
-            Object.assign(held, { x: e.clientX, y: e.clientY })
-            if (held.turning) {
-              canvas.orbit(dx, dy)
-              setTilted(canvas.tilted)
-              setPointed(null)
-              setMoved(true)
-              return
-            }
-            if (held.far > 4) {
-              canvas.pan(dx, dy, true)
-              setPointed(null)
-              setMoved(true)
-              return
-            }
-          }
-          const next = pick(e)
-          if (next?.star !== hover?.star) setPointed(next)
-        }}
-        onPointerUp={(e) => {
-          const held = drag.current
-          drag.current = null
-          if (held && !held.turning && held.far <= 4) {
-            const at = pick(e)
-            const star = at && chart.stars[at.star]
-            setChosen(star && { album: chart.albums[star.album].album.id, track: star.track })
-          }
-        }}
-        onPointerLeave={() => setPointed(null)}
-        onDoubleClick={(e) => {
-          // On a star by an artist with more albums, it lights them all up, or puts them out
-          // again. Anywhere else, it zooms in.
-          const at = pick(e)
-          const key = at && chart.albums[chart.stars[at.star].album].album.artistKey
-          if (key && albumsBy(chart, key) > 1) {
-            setArtist(key === artist ? null : key)
-            return
-          }
-          const r = e.currentTarget.getBoundingClientRect()
-          canvas.zoom(2.2, { x: e.clientX - r.left, y: e.clientY - r.top })
-          setMoved(true)
-        }}
-        onKeyDown={(e) => {
-          const step = 70
-          const keys: Record<string, () => void> = {
-            // With Shift, as with the mouse, they lean and turn it instead.
-            ArrowLeft: () => (e.shiftKey ? turn(-step, 0) : pan(step, 0)),
-            ArrowRight: () => (e.shiftKey ? turn(step, 0) : pan(-step, 0)),
-            ArrowUp: () => (e.shiftKey ? turn(0, -step / 2) : pan(0, step)),
-            ArrowDown: () => (e.shiftKey ? turn(0, step / 2) : pan(0, -step)),
-            '+': () => zoom(1.5),
-            '=': () => zoom(1.5),
-            '-': () => zoom(1 / 1.5),
-            '0': () => canvas.home(),
-            t: () => tilt(!tilted),
-            Enter: () => chosenAlbum && onOpen(chosenAlbum.id),
-          }
-          const act = keys[e.key]
-          if (act) {
-            e.preventDefault()
-            act()
-          } else if (e.key === 'Escape' && (chosen !== null || artist !== null)) {
-            e.stopPropagation()
-            if (artist === null) setChosen(null)
-            else setArtist(null)
-          }
-        }}
       >
-        {['back', 'stars', 'front', 'over'].map((layer) => (
-          <canvas key={layer} data-layer={layer} className="absolute inset-0 size-full" />
-        ))}
-      </div>
-
-      {hover && hovered && hoveredAlbum && (
-        <HoverCard
-          album={hoveredAlbum}
-          track={hovered.track}
-          song={hovered.song}
-          sky={shown}
-          style={{
-            top: Math.max(8, Math.min(size.h - 120, hover.y - 36)),
-            ...(hover.x < size.w - 300 ? { left: hover.x + 18 } : { right: size.w - hover.x + 18 }),
+        {/* A canvas can't have buttons for its stars. The keys below stand in for them. */}
+        {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
+        <div
+          ref={box}
+          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+          tabIndex={0}
+          role="application"
+          aria-roledescription="star field"
+          aria-label={`Star field of ${number(chart.stars.length)} tracks, ${number(charted)} charted. The oldest music is in the middle, the newest at the rim, and each family of genres has its own region. Arrow keys move, and with Shift lean it back and turn it. Plus and minus zoom, 0 goes back, T switches to a galaxy and back.`}
+          className={cn(
+            'absolute inset-0 touch-none outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset',
+            !hover ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
+          )}
+          onContextMenu={(e) => e.preventDefault()}
+          onPointerDown={(e) => {
+            // The same everywhere: dragging moves it, and the right button, or the left one with
+            // Shift, leans it back into a galaxy and turns it.
+            const turning = e.button === 2 || (e.button === 0 && e.shiftKey)
+            if (e.button !== 0 && !turning) return
+            drag.current = { x: e.clientX, y: e.clientY, far: 0, turning }
+            e.currentTarget.setPointerCapture(e.pointerId)
           }}
-        />
-      )}
+          onPointerMove={(e) => {
+            const held = drag.current
+            if (held) {
+              const [dx, dy] = [e.clientX - held.x, e.clientY - held.y]
+              held.far += Math.abs(dx) + Math.abs(dy)
+              Object.assign(held, { x: e.clientX, y: e.clientY })
+              if (held.turning) {
+                canvas.orbit(dx, dy)
+                setTilted(canvas.tilted)
+                setPointed(null)
+                setMoved(true)
+                return
+              }
+              if (held.far > 4) {
+                canvas.pan(dx, dy, true)
+                setPointed(null)
+                setMoved(true)
+                return
+              }
+            }
+            const next = pick(e)
+            if (next?.star !== hover?.star) setPointed(next)
+          }}
+          onPointerUp={(e) => {
+            const held = drag.current
+            drag.current = null
+            if (held && !held.turning && held.far <= 4) {
+              const at = pick(e)
+              const star = at && chart.stars[at.star]
+              setChosen(star && { album: chart.albums[star.album].album.id, track: star.track })
+            }
+          }}
+          onPointerLeave={() => setPointed(null)}
+          onDoubleClick={(e) => {
+            // On a star by an artist with more albums, it lights them all up, or puts them out
+            // again. Anywhere else, it zooms in.
+            const at = pick(e)
+            const key = at && chart.albums[chart.stars[at.star].album].album.artistKey
+            if (key && albumsBy(chart, key) > 1) {
+              setArtist(key === artist ? null : key)
+              return
+            }
+            const r = e.currentTarget.getBoundingClientRect()
+            canvas.zoom(2.2, { x: e.clientX - r.left, y: e.clientY - r.top })
+            setMoved(true)
+          }}
+          onKeyDown={(e) => {
+            const step = 70
+            const keys: Record<string, () => void> = {
+              // With Shift, as with the mouse, they lean and turn it instead.
+              ArrowLeft: () => (e.shiftKey ? turn(-step, 0) : pan(step, 0)),
+              ArrowRight: () => (e.shiftKey ? turn(step, 0) : pan(-step, 0)),
+              ArrowUp: () => (e.shiftKey ? turn(0, -step / 2) : pan(0, step)),
+              ArrowDown: () => (e.shiftKey ? turn(0, step / 2) : pan(0, -step)),
+              '+': () => zoom(1.5),
+              '=': () => zoom(1.5),
+              '-': () => zoom(1 / 1.5),
+              '0': () => canvas.home(),
+              t: () => tilt(!tilted),
+              Enter: () => chosenAlbum && onOpen(chosenAlbum.id),
+            }
+            const act = keys[e.key]
+            if (act) {
+              e.preventDefault()
+              act()
+            } else if (e.key === 'Escape' && (chosen !== null || artist !== null)) {
+              e.stopPropagation()
+              if (artist === null) setChosen(null)
+              else setArtist(null)
+            }
+          }}
+        >
+          {['back', 'stars', 'front', 'over'].map((layer) => (
+            <canvas key={layer} data-layer={layer} className="absolute inset-0 size-full" />
+          ))}
+        </div>
 
-      {chosenAlbum && (
-        <ChosenCard
-          album={chosenAlbum}
-          sky={shown}
-          onOpen={() => onOpen(chosenAlbum.id)}
-          onClose={() => setChosen(null)}
-        />
-      )}
+        {hover && hovered && hoveredAlbum && (
+          <HoverCard
+            album={hoveredAlbum}
+            track={hovered.track}
+            song={hovered.song}
+            sky={shown}
+            style={{
+              top: Math.max(8, Math.min(size.h - 120, hover.y - 36)),
+              ...(hover.x < size.w - 300
+                ? { left: hover.x + 18 }
+                : { right: size.w - hover.x + 18 }),
+            }}
+          />
+        )}
 
-      {failed && (
-        <p className="absolute inset-x-0 top-1/3 text-center text-warning select-text">
-          The stars couldn’t be drawn: {failed}
-        </p>
-      )}
+        {chosenAlbum && (
+          <ChosenCard
+            album={chosenAlbum}
+            sky={shown}
+            onOpen={() => onOpen(chosenAlbum.id)}
+            onClose={() => setChosen(null)}
+          />
+        )}
 
-      {lit && (
-        <div className="absolute top-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border bg-card/95 py-1 pr-1 pl-3.5 text-[13px] shadow-[0_8px_24px_rgb(0_0_0/0.45)] backdrop-blur-sm">
-          <span>
-            Albums by <span className="font-medium">{lit.name}</span>
-            <span className="ml-1.5 text-data tabular-nums">{lit.count}</span>
-          </span>
+        {failed && (
+          <p className="absolute inset-x-0 top-1/3 text-center text-warning select-text">
+            The stars couldn’t be drawn: {failed}
+          </p>
+        )}
+
+        {lit && (
+          <div className="absolute top-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border bg-card/95 py-1 pr-1 pl-3.5 text-[13px] shadow-[0_8px_24px_rgb(0_0_0/0.45)] backdrop-blur-sm">
+            <span>
+              Albums by <span className="font-medium">{lit.name}</span>
+              <span className="ml-1.5 text-data tabular-nums">{lit.count}</span>
+            </span>
+            <IconButton
+              icon={X}
+              label="Show all artists"
+              size="icon-sm"
+              className="size-6"
+              onClick={() => setArtist(null)}
+            />
+          </div>
+        )}
+
+        <Legend charted={charted} total={chart.stars.length} hint={!moved} tilted={tilted} />
+
+        <div className="absolute top-3 right-3 flex items-center gap-2">
+          {isPretend && (
+            <span className="rounded-md bg-warning/15 px-2 py-1 text-xs text-warning">
+              Made-up history, only on screen
+            </span>
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            aria-pressed={isPretend}
+            className="aria-pressed:border-warning/60 aria-pressed:text-warning"
+            onClick={() => setPretend(!isPretend)}
+          >
+            <FlaskConical />
+            Pretend history
+          </Button>
+        </div>
+
+        <div className="absolute right-3 bottom-3 flex flex-col rounded-lg border bg-background/80 p-0.5 backdrop-blur-sm">
+          <IconButton icon={Plus} label="Zoom in" size="icon-sm" onClick={() => zoom(1.6)} />
+          <IconButton icon={Minus} label="Zoom out" size="icon-sm" onClick={() => zoom(1 / 1.6)} />
           <IconButton
-            icon={X}
-            label="Show all artists"
+            icon={Orbit}
+            label={tilted ? 'Flat chart' : 'Galaxy'}
             size="icon-sm"
-            className="size-6"
-            onClick={() => setArtist(null)}
+            aria-pressed={tilted}
+            className="aria-pressed:text-data"
+            onClick={() => tilt(!tilted)}
+          />
+          <IconButton
+            icon={LocateFixed}
+            label="Whole sky"
+            size="icon-sm"
+            onClick={() => canvas.home()}
           />
         </div>
-      )}
 
-      <Legend charted={charted} total={chart.stars.length} hint={!moved} tilted={tilted} />
-
-      <div className="absolute top-3 right-3 flex items-center gap-2">
-        {isPretend && (
-          <span className="rounded-md bg-warning/15 px-2 py-1 text-xs text-warning">
-            Made-up history, only on screen
-          </span>
-        )}
-        <Button
-          variant="outline"
-          size="sm"
-          aria-pressed={isPretend}
-          className="aria-pressed:border-warning/60 aria-pressed:text-warning"
-          onClick={() => setPretend(!isPretend)}
-        >
-          <FlaskConical />
-          Pretend history
-        </Button>
+        <span className="sr-only" aria-live="polite">
+          {hoveredAlbum ? `${hoveredAlbum.title} by ${hoveredAlbum.artist}` : ''}
+        </span>
       </div>
-
-      <div className="absolute right-3 bottom-3 flex flex-col rounded-lg border bg-background/80 p-0.5 backdrop-blur-sm">
-        <IconButton icon={Plus} label="Zoom in" size="icon-sm" onClick={() => zoom(1.6)} />
-        <IconButton icon={Minus} label="Zoom out" size="icon-sm" onClick={() => zoom(1 / 1.6)} />
-        <IconButton
-          icon={Orbit}
-          label={tilted ? 'Flat chart' : 'Galaxy'}
-          size="icon-sm"
-          aria-pressed={tilted}
-          className="aria-pressed:text-data"
-          onClick={() => tilt(!tilted)}
-        />
-        <IconButton
-          icon={LocateFixed}
-          label="Whole sky"
-          size="icon-sm"
-          onClick={() => canvas.home()}
-        />
-      </div>
-
-      <span className="sr-only" aria-live="polite">
-        {hoveredAlbum ? `${hoveredAlbum.title} by ${hoveredAlbum.artist}` : ''}
-      </span>
-    </div>
+    </Night>
   )
 })
 

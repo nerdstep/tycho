@@ -162,7 +162,7 @@ A Rust library (`core/`), a Tauri 2 app (`src-tauri/`) and a React UI (`ui/`), a
 
 ### The window
 
-It uses the theme it shares with the other apps, with the same fonts. The theme comes from [Medina](https://github.com/nerdstep/medina), as the TypeScript, oxlint, oxfmt and Vite config, the buttons, the menus and the Theme setting do, at the tag named in `package.json`. As in ROCI, the accent means "press this" and cyan is a measurement. The accent was orange until it became the teal that all the apps share. The station in the header keeps the icon's orange, as it's the icon and not something to press.
+It uses the theme it shares with the other apps, with the same fonts. The theme comes from [Medina](https://github.com/nerdstep/medina), as the TypeScript, oxlint, oxfmt and Vite config, the buttons, the menus, the tooltips and the Theme setting do, at the tag named in `package.json`. As in ROCI, the accent means "press this" and cyan is a measurement. The accent was orange until it became the teal that all the apps share. The station in the header keeps the icon's orange, as it's the icon and not something to press.
 
 It's light or dark as the system has it, or as the **Theme** setting says: System, Light or Dark, in a settings menu next to the folders, as in the other apps. It was always dark at first, since brightness has a meaning here. It keeps that meaning in both:
 
