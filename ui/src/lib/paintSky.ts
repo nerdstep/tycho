@@ -199,7 +199,7 @@ export interface Colors {
   input: string
   data: string
   dataTrack: string
-  primary: string
+  secondary: string
   uncharted: string
   star: string
   starFaded: string
@@ -226,7 +226,7 @@ export function colors(): Colors {
     input: get('input'),
     data: get('data'),
     dataTrack: get('data-track'),
-    primary: get('primary'),
+    secondary: get('secondary'),
     uncharted: get('uncharted'),
     star: get('star'),
     starFaded: get('star-faded'),
@@ -880,20 +880,21 @@ export function paintOver(
     ctx.setLineDash([])
   }
 
-  // Today's signal calls out, as if from far away.
+  // Today's signal calls out, as if from far away, in the theme's orange and not the accent:
+  // it isn't something to press.
   if (marks.signal !== null) {
     const placed = chart.albums[marks.signal]
     const at = around(marks.signal)
     for (let k = 0; k < 3; k++) {
       const phase = (now / 2800 + k / 3) % 1
-      ring(at.x, at.y, at.r + 5 + phase * 30, fade(c.primary, (1 - phase) ** 1.6 * 0.75), 1.2)
+      ring(at.x, at.y, at.r + 5 + phase * 30, fade(c.secondary, (1 - phase) ** 1.6 * 0.75), 1.2)
     }
-    ring(at.x, at.y, at.r + 4, fade(c.primary, 0.9), 1.2)
+    ring(at.x, at.y, at.r + 4, fade(c.secondary, 0.9), 1.2)
     const right = at.x < f.w - 190
     const x = right ? at.x + at.r + 16 : at.x - at.r - 16
     ctx.textAlign = right ? 'left' : 'right'
     ctx.font = `600 11px ${SANS}`
-    ctx.fillStyle = c.primary
+    ctx.fillStyle = c.secondary
     label(ctx, 'Today’s signal', x, at.y - 3, behind)
     ctx.font = `500 12px ${SANS}`
     ctx.fillStyle = c.foreground
