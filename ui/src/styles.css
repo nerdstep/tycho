@@ -7,8 +7,7 @@
 /* Too low for a large cover. */
 @custom-variant short (@media (height < 590px));
 
-/* Tycho shares ROCI's accent, which is the theme's default. These are its own: the empty part
-   of the seek bar, and the stars. */
+/* Tycho's own colors: the empty part of the seek bar, and the stars. */
 :root {
   --data-track: #263a4f;
   --uncharted: #6c739c;

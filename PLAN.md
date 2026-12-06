@@ -162,7 +162,7 @@ A Rust library (`core/`), a Tauri 2 app (`src-tauri/`) and a React UI (`ui/`), a
 
 ### The window
 
-It uses the dark half of the theme it shares with ROCI, with the same fonts. The theme comes from [Medina](https://github.com/nerdstep/medina), as the TypeScript, oxlint, oxfmt and Vite config do, at the tag named in `package.json`. As in ROCI, orange means "press this" and cyan is a measurement. It's always dark, since brightness has a meaning here.
+It uses the dark half of the theme it shares with ROCI, with the same fonts. The theme comes from [Medina](https://github.com/nerdstep/medina), as the TypeScript, oxlint, oxfmt and Vite config do, at the tag named in `package.json`. As in ROCI, the accent means "press this" and cyan is a measurement. The accent was orange until it became the teal that all the apps share, which is close to cyan, so a new measurement color is being chosen in Medina. It's always dark, since brightness has a meaning here.
 
 - **Albums are as bright as they're charted.** Under each cover is a row with a star per track: a ring if uncharted, filled if charted. Pointing at a cover shows it in full.
 - **An album without a cover** gets a constellation instead, with a star per track. In the collection this was tried on, that's about one in six.
@@ -184,7 +184,7 @@ The whole library on one round chart, like a planisphere. A button next to the s
 - **Inside a region, artists are in alphabetical order,** so an artist's albums line up from the middle outward. A compilation gets a place of its own.
 - **Each album is a constellation,** the same one its tile shows without a cover. Constellations open up when zoomed in.
 - **The rim** has a tick for each artist, lit if anything by them is charted, and an arc per region showing how much of it is charted, with the count.
-- **What's marked:** the playing star with cyan sights and its constellation drawn, today's signal with orange rings going out, and the album under the mouse with its constellation drawn.
+- **What's marked:** the playing star with cyan sights and its constellation drawn, today's signal with rings in the accent color going out, and the album under the mouse with its constellation drawn.
 - **Double-clicking a star lights up all of its artist's albums:** the rest of the sky dims, each of theirs is lit and named with its year, and they're joined in the order they came out. It stays while moving around, until Escape, the chip at the top, or double-clicking that artist again. It's not on hover, where it jumped about too much. Double-clicking anywhere else zooms in. A star flares when it's charted.
 - **Moving around:** the wheel zooms toward the mouse, dragging moves, and double-clicking empty space zooms in. Arrow keys, plus, minus and 0 do the same. Names of albums appear when zoomed in, the brightest first, as many as fit.
 - **Clicking a star** picks its album: a dashed circle goes around the album, a small ring marks the song it was picked by, and a card shows how much of it is charted, with buttons to play it or see its tracks.
