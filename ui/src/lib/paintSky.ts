@@ -190,7 +190,7 @@ function circle(
 const polar = (f: Frame, angle: number, radius: number, z = 0) =>
   project(f, Math.sin(angle) * radius, -Math.cos(angle) * radius, z)
 
-/** The palette, from styles.css. */
+/** The palette, from the theme and styles.css, each as `#rrggbb`. */
 export interface Colors {
   background: string
   foreground: string
@@ -206,9 +206,17 @@ export interface Colors {
 }
 
 export function colors(): Colors {
-  const style = getComputedStyle(document.documentElement)
-  const get = (name: string) => style.getPropertyValue(`--${name}`).trim()
-  return {
+  // The theme's tokens are `light-dark()` pairs, which only an element can pick from, so each
+  // is read back as the color an element gets.
+  const probe = document.createElement('i')
+  probe.hidden = true
+  document.body.append(probe)
+  const get = (name: string) => {
+    probe.style.color = `var(--${name})`
+    const [r, g, b] = getComputedStyle(probe).color.match(/\d+/g)!.map(Number)
+    return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`
+  }
+  const palette = {
     background: get('background'),
     foreground: get('foreground'),
     muted: get('muted-foreground'),
@@ -221,6 +229,8 @@ export function colors(): Colors {
     star: get('star'),
     starFaded: get('star-faded'),
   }
+  probe.remove()
+  return palette
 }
 
 const rgb = (hex: string) => {

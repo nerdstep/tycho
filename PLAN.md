@@ -162,7 +162,7 @@ A Rust library (`core/`), a Tauri 2 app (`src-tauri/`) and a React UI (`ui/`), a
 
 ### The window
 
-It uses ROCI's dark palette and fonts. As there, orange means "press this" and cyan is a measurement. It's always dark, since brightness has a meaning here.
+It uses the dark half of the theme it shares with ROCI, with the same fonts. The theme comes from [Medina](https://github.com/nerdstep/medina), as the TypeScript, oxlint, oxfmt and Vite config do, at the tag named in `package.json`. As in ROCI, orange means "press this" and cyan is a measurement. It's always dark, since brightness has a meaning here.
 
 - **Albums are as bright as they're charted.** Under each cover is a row with a star per track: a ring if uncharted, filled if charted. Pointing at a cover shows it in full.
 - **An album without a cover** gets a constellation instead, with a star per track. In the collection this was tried on, that's about one in six.
