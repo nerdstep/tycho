@@ -2,21 +2,22 @@
 @import "@nerdstep/medina/theme.css";
 
 /* Light or dark, as the Theme setting says. Brightness means something here, so it keeps its
-   meaning in both: dark is a night sky, where what's heard lately shines and the rest sinks into
-   the night. Light is a printed star chart, where it's the darkest ink and the rest pales
-   toward the paper. */
+   meaning in both: in dark, what's heard lately shines and the rest sinks into the night. In
+   light, it's the darkest ink and the rest pales toward the page. The star field is a night sky
+   in both: it carries the `dark` class. */
 
 /* Too low for a large cover. */
 @custom-variant short (@media (height < 590px));
 
-/* Wherever the theme's `dark:` doesn't apply. */
+/* Wherever the theme's `dark:` doesn't apply. The star field is dark inside a light window, so
+   a `.dark` inside `.light` stays dark. */
 @custom-variant light {
   @media (prefers-color-scheme: light) {
     &:where(:not(.dark, .dark *)) {
       @slot;
     }
   }
-  &:where(.light, .light *) {
+  &:where(.light, .light *):where(:not(.dark, .dark *)) {
     @slot;
   }
 }

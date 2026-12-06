@@ -162,12 +162,13 @@ A Rust library (`core/`), a Tauri 2 app (`src-tauri/`) and a React UI (`ui/`), a
 
 ### The window
 
-It uses the theme it shares with the other apps, with the same fonts. The theme comes from [Medina](https://github.com/nerdstep/medina), as the TypeScript, oxlint, oxfmt and Vite config, the buttons, the menus and the Theme setting do, at the tag named in `package.json`. As in ROCI, the accent means "press this" and cyan is a measurement. The accent was orange until it became the teal that all the apps share, which is close to cyan, so a new measurement color is being chosen in Medina.
+It uses the theme it shares with the other apps, with the same fonts. The theme comes from [Medina](https://github.com/nerdstep/medina), as the TypeScript, oxlint, oxfmt and Vite config, the buttons, the menus and the Theme setting do, at the tag named in `package.json`. As in ROCI, the accent means "press this" and cyan is a measurement. The accent was orange until it became the teal that all the apps share. The station in the header keeps the icon's orange, as it's the icon and not something to press.
 
 It's light or dark as the system has it, or as the **Theme** setting says: System, Light or Dark, in a settings menu next to the folders, as in the other apps. It was always dark at first, since brightness has a meaning here. It keeps that meaning in both:
 
-- **Dark is a night sky.** What was heard lately is brightest, and the rest sinks into the night.
-- **Light is a printed star chart.** What was heard lately is the darkest ink, and the rest pales toward the paper. Nothing can glow on paper, so a charted star is an ink dot with a faint wash of color around it, and its four points are ink too.
+- **In dark,** what was heard lately is brightest, and the rest sinks into the night.
+- **In light,** what was heard lately is the darkest ink, and the rest pales toward the page.
+- **The star field is a night sky in both.** In a light window it's a dark pane under the header, and the cards and buttons on it are dark too. It was tried as a printed star chart, with ink for light. Nothing can glow on paper, so the stars heard lately, which should stand out most, were blots.
 
 - **Albums are as bright as they're charted.** Under each cover is a row with a star per track: a ring if uncharted, filled if charted. Pointing at a cover shows it in full.
 - **An album without a cover** gets a constellation instead, with a star per track. In the collection this was tried on, that's about one in six.
@@ -203,7 +204,7 @@ A button next to the zoom buttons, or T, leans the chart back into a galaxy. The
 
 - **Regions wind into spiral arms** as it leans back, and unwind as it comes back flat. Their names are at the ends of the arms, moved apart where they'd overlap, and the rim and the years fade away.
 - **How far an album is from the middle of the disc is how forgotten it is.** Albums heard lately lie in the bright middle. Uncharted and long-faded ones drift out into the haze above and below it, which is thickest around the core, where the oldest music is. An album's stars stay together at one height, so its constellation keeps its shape. Whether it's above or below, and exactly how far, is only for looks.
-- **A faint glow around each album** adds up to a haze along the arms: bluer where the music is heard, greyer where it's forgotten. It's drawn at a quarter of the size and spread out, as it's soft anyway, and fades when zoomed in. In light, it's a wash of ink instead, half as strong, as more looks like smudges.
+- **A faint glow around each album** adds up to a haze along the arms: bluer where the music is heard, greyer where it's forgotten. It's drawn at a quarter of the size and spread out, as it's soft anyway, and fades when zoomed in.
 - **The same controls everywhere:** dragging moves it, and right-dragging, or dragging with Shift, leans it back and turns it, as in Google Earth. The near side follows the mouse, dragging up leans it back as far as edge-on, and dragging down brings it back flat. The arrow keys move it, and with Shift lean and turn it.
 - **Left alone for 4 seconds, it drifts round,** about once in two and a half minutes, 30 times a second. That's about 6% of one core. It holds still while the mouse is on a star or an album is picked, so nothing slides away from under it.
 - **The marks for a picked album and today's signal** go around its stars wherever they are, at any angle.

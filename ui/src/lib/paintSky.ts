@@ -207,8 +207,10 @@ export interface Colors {
 
 export function colors(): Colors {
   // The theme's tokens are `light-dark()` pairs, which only an element can pick from, so each
-  // is read back as the color an element gets.
+  // is read back as the color an element gets. The sky is a night sky whatever the Theme
+  // setting says, so the element is a dark one.
   const probe = document.createElement('i')
+  probe.className = 'dark'
   probe.hidden = true
   document.body.append(probe)
   const get = (name: string) => {
