@@ -1,9 +1,15 @@
+import { Button } from '@nerdstep/medina/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@nerdstep/medina/ui/tooltip'
 import type { LucideIcon } from 'lucide-react'
-import type { ComponentProps } from 'react'
+import { createContext, type ComponentProps, use } from 'react'
 
-import { Button } from '@/components/ui/button'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
+
+/**
+ * Whether what's inside is on the star field, which is a night sky in light too. A tooltip is
+ * drawn outside of it, at the end of the page, so it has to be told to be dark.
+ */
+export const Night = createContext(false)
 
 /** Says what it does when it's pointed at or has the focus. */
 export function IconButton({
@@ -13,6 +19,7 @@ export function IconButton({
   className,
   ...props
 }: { icon: LucideIcon; label: string; solid?: boolean } & ComponentProps<typeof Button>) {
+  const night = use(Night)
   return (
     <Tooltip>
       <TooltipTrigger
@@ -28,7 +35,11 @@ export function IconButton({
           </Button>
         }
       />
-      <TooltipContent side="bottom" sideOffset={6} className="px-2 py-1 text-xs">
+      <TooltipContent
+        side="bottom"
+        sideOffset={6}
+        className={cn('px-2 py-1 text-xs', night && 'dark')}
+      >
         {label}
       </TooltipContent>
     </Tooltip>

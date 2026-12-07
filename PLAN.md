@@ -162,7 +162,13 @@ A Rust library (`core/`), a Tauri 2 app (`src-tauri/`) and a React UI (`ui/`), a
 
 ### The window
 
-It uses ROCI's dark palette and fonts. As there, orange means "press this" and cyan is a measurement. It's always dark, since brightness has a meaning here.
+It uses the theme it shares with the other apps, with the same fonts. The theme comes from [Medina](https://github.com/nerdstep/medina), as the TypeScript, oxlint, oxfmt and Vite config, the buttons, the menus, the tooltips and the Theme setting do, at the tag named in `package.json`. As in ROCI, the accent means "press this" and cyan is a measurement. The accent was orange until it became the teal that all the apps share. The station in the header keeps the icon's orange, as it's the icon and not something to press.
+
+It's light or dark as the system has it, or as the **Theme** setting says: System, Light or Dark, in a settings menu next to the folders, as in the other apps. It was always dark at first, since brightness has a meaning here. It keeps that meaning in both:
+
+- **In dark,** what was heard lately is brightest, and the rest sinks into the night.
+- **In light,** what was heard lately is the darkest ink, and the rest pales toward the page.
+- **The star field is a night sky in both.** In a light window it's a dark pane under the header, and the cards and buttons on it are dark too. It was tried as a printed star chart, with ink for light. Nothing can glow on paper, so the stars heard lately, which should stand out most, were blots.
 
 - **Albums are as bright as they're charted.** Under each cover is a row with a star per track: a ring if uncharted, filled if charted. Pointing at a cover shows it in full.
 - **An album without a cover** gets a constellation instead, with a star per track. In the collection this was tried on, that's about one in six.
@@ -170,9 +176,9 @@ It uses ROCI's dark palette and fonts. As there, orange means "press this" and c
 - **The seek bar marks where the track gets charted.** Skipping a part moves the mark, as skipped parts don't count.
 - **One search box** for albums, artists and tracks.
 - **Shuffle** plays uncharted tracks first, and keeps going.
-- **Brightness** starts at full, and loses about two thirds of the way to its lowest, 35%, over 40 days. An uncharted cover has half its brightness, which could become a setting if people ask for one.
+- **Brightness** starts at full, and loses about two thirds of the way to its lowest, 35%, over 40 days. An uncharted cover has half its brightness, which could become a setting if people ask for one. In dark, a cover loses brightness toward black, and in light the same share toward white, as an old print fades, and it loses color in both.
 
-It has no playlists, tag editing, equalizer, skins or settings screen.
+It has no playlists, tag editing, equalizer, skins or settings screen. The settings menu has only the theme.
 
 ### The star field
 
@@ -184,7 +190,7 @@ The whole library on one round chart, like a planisphere. A button next to the s
 - **Inside a region, artists are in alphabetical order,** so an artist's albums line up from the middle outward. A compilation gets a place of its own.
 - **Each album is a constellation,** the same one its tile shows without a cover. Constellations open up when zoomed in.
 - **The rim** has a tick for each artist, lit if anything by them is charted, and an arc per region showing how much of it is charted, with the count.
-- **What's marked:** the playing star with cyan sights and its constellation drawn, today's signal with orange rings going out, and the album under the mouse with its constellation drawn.
+- **What's marked:** the playing star with cyan sights and its constellation drawn, today's signal with orange rings going out, in the theme's `secondary`, and the album under the mouse with its constellation drawn.
 - **Double-clicking a star lights up all of its artist's albums:** the rest of the sky dims, each of theirs is lit and named with its year, and they're joined in the order they came out. It stays while moving around, until Escape, the chip at the top, or double-clicking that artist again. It's not on hover, where it jumped about too much. Double-clicking anywhere else zooms in. A star flares when it's charted.
 - **Moving around:** the wheel zooms toward the mouse, dragging moves, and double-clicking empty space zooms in. Arrow keys, plus, minus and 0 do the same. Names of albums appear when zoomed in, the brightest first, as many as fit.
 - **Clicking a star** picks its album: a dashed circle goes around the album, a small ring marks the song it was picked by, and a card shows how much of it is charted, with buttons to play it or see its tracks.

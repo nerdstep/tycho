@@ -1,8 +1,8 @@
+import { Button } from '@nerdstep/medina/ui/button'
 import { Pause, Play, RefreshCw, SkipBack, SkipForward, Volume2, X } from 'lucide-react'
 import { useState } from 'react'
 
 import { api, type Album, type Item, type Progress, type Signal, type Songs } from '@/api'
-import { Button } from '@/components/ui/button'
 import { largeCover } from '@/lib/covers'
 import { clock } from '@/lib/format'
 import { ago, albumBrightness } from '@/lib/stars'
@@ -191,7 +191,7 @@ function Current({
           type="button"
           aria-label={progress.paused ? 'Play' : 'Pause'}
           onClick={() => run(api.playPause)}
-          className="grid size-11.5 place-items-center rounded-full bg-foreground text-background outline-none hover:bg-white focus-visible:ring-3 focus-visible:ring-ring/50 active:translate-y-px"
+          className="grid size-11.5 place-items-center rounded-full bg-foreground text-background outline-none hover:bg-[light-dark(black,white)] focus-visible:ring-3 focus-visible:ring-ring/50 active:translate-y-px"
         >
           {progress.paused ? (
             <Play className="size-5 fill-current" />

@@ -1,3 +1,4 @@
+import { Button } from '@nerdstep/medina/ui/button'
 import {
   ArrowLeft,
   ArrowRight,
@@ -25,7 +26,6 @@ import {
   type Tidy,
   type Written,
 } from '@/api'
-import { Button } from '@/components/ui/button'
 import { smallCover } from '@/lib/covers'
 import { count, number } from '@/lib/format'
 import { ago } from '@/lib/stars'
@@ -697,7 +697,7 @@ function Review({
       onCancel={onCancel}
       // Escape closes this, and nothing behind it.
       onKeyDown={(e) => e.key === 'Escape' && e.stopPropagation()}
-      className="m-auto flex max-h-[min(80vh,44rem)] w-[min(92vw,40rem)] flex-col rounded-xl border bg-popover p-0 text-foreground shadow-[0_24px_64px_rgb(0_0_0/0.6)] backdrop:bg-background/70 backdrop:backdrop-blur-[2px]"
+      className="m-auto flex max-h-[min(80vh,44rem)] w-[min(92vw,40rem)] flex-col rounded-xl border bg-popover p-0 text-foreground shadow-[0_24px_64px_light-dark(rgb(0_0_0/0.18),rgb(0_0_0/0.6))] backdrop:bg-background/70 backdrop:backdrop-blur-[2px]"
     >
       <div className="border-b p-5 pb-4">
         <h2 id="review" className="text-xl">
@@ -817,7 +817,7 @@ function Consent({ onAllow, onCancel }: { onAllow: () => void; onCancel: () => v
       aria-labelledby="consent"
       onCancel={onCancel}
       onKeyDown={(e) => e.key === 'Escape' && e.stopPropagation()}
-      className="m-auto w-[min(92vw,32rem)] rounded-xl border bg-popover p-6 text-foreground shadow-[0_24px_64px_rgb(0_0_0/0.6)] backdrop:bg-background/70 backdrop:backdrop-blur-[2px]"
+      className="m-auto w-[min(92vw,32rem)] rounded-xl border bg-popover p-6 text-foreground shadow-[0_24px_64px_light-dark(rgb(0_0_0/0.18),rgb(0_0_0/0.6))] backdrop:bg-background/70 backdrop:backdrop-blur-[2px]"
     >
       <h2 id="consent" className="text-xl">
         Look things up online?
@@ -887,7 +887,7 @@ function AddDiscogs({ onAdded, onCancel }: { onAdded: () => void; onCancel: () =
       aria-labelledby="discogs"
       onCancel={onCancel}
       onKeyDown={(e) => e.key === 'Escape' && e.stopPropagation()}
-      className="m-auto w-[min(92vw,34rem)] rounded-xl border bg-popover p-6 text-foreground shadow-[0_24px_64px_rgb(0_0_0/0.6)] backdrop:bg-background/70 backdrop:backdrop-blur-[2px]"
+      className="m-auto w-[min(92vw,34rem)] rounded-xl border bg-popover p-6 text-foreground shadow-[0_24px_64px_light-dark(rgb(0_0_0/0.18),rgb(0_0_0/0.6))] backdrop:bg-background/70 backdrop:backdrop-blur-[2px]"
     >
       <h2 id="discogs" className="text-xl">
         Ask Discogs too?
@@ -1026,7 +1026,7 @@ function Toast({ message, onDone }: { message: string; onDone: () => void }) {
     return () => clearTimeout(timer)
   }, [onDone])
   return (
-    <output className="fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full border bg-popover py-2 pr-4 pl-3 shadow-[0_12px_32px_rgb(0_0_0/0.5)] animate-in fade-in slide-in-from-bottom-2">
+    <output className="fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full border bg-popover py-2 pr-4 pl-3 shadow-[0_12px_32px_light-dark(rgb(0_0_0/0.14),rgb(0_0_0/0.5))] animate-in fade-in slide-in-from-bottom-2">
       <Check className="size-4 text-data" />
       {message}
     </output>

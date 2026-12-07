@@ -190,7 +190,7 @@ function circle(
 const polar = (f: Frame, angle: number, radius: number, z = 0) =>
   project(f, Math.sin(angle) * radius, -Math.cos(angle) * radius, z)
 
-/** The palette, from styles.css. */
+/** The palette, from the theme and styles.css, each as `#rrggbb`. */
 export interface Colors {
   background: string
   foreground: string
@@ -199,16 +199,26 @@ export interface Colors {
   input: string
   data: string
   dataTrack: string
-  primary: string
+  secondary: string
   uncharted: string
   star: string
   starFaded: string
 }
 
 export function colors(): Colors {
-  const style = getComputedStyle(document.documentElement)
-  const get = (name: string) => style.getPropertyValue(`--${name}`).trim()
-  return {
+  // The theme's tokens are `light-dark()` pairs, which only an element can pick from, so each
+  // is read back as the color an element gets. The sky is a night sky whatever the Theme
+  // setting says, so the element is a dark one.
+  const probe = document.createElement('i')
+  probe.className = 'dark'
+  probe.hidden = true
+  document.body.append(probe)
+  const get = (name: string) => {
+    probe.style.color = `var(--${name})`
+    const [r, g, b] = getComputedStyle(probe).color.match(/\d+/g)!.map(Number)
+    return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`
+  }
+  const palette = {
     background: get('background'),
     foreground: get('foreground'),
     muted: get('muted-foreground'),
@@ -216,11 +226,13 @@ export function colors(): Colors {
     input: get('input'),
     data: get('data'),
     dataTrack: get('data-track'),
-    primary: get('primary'),
+    secondary: get('secondary'),
     uncharted: get('uncharted'),
     star: get('star'),
     starFaded: get('star-faded'),
   }
+  probe.remove()
+  return palette
 }
 
 const rgb = (hex: string) => {
@@ -868,20 +880,21 @@ export function paintOver(
     ctx.setLineDash([])
   }
 
-  // Today's signal calls out, as if from far away.
+  // Today's signal calls out, as if from far away, in the theme's orange and not the accent:
+  // it isn't something to press.
   if (marks.signal !== null) {
     const placed = chart.albums[marks.signal]
     const at = around(marks.signal)
     for (let k = 0; k < 3; k++) {
       const phase = (now / 2800 + k / 3) % 1
-      ring(at.x, at.y, at.r + 5 + phase * 30, fade(c.primary, (1 - phase) ** 1.6 * 0.75), 1.2)
+      ring(at.x, at.y, at.r + 5 + phase * 30, fade(c.secondary, (1 - phase) ** 1.6 * 0.75), 1.2)
     }
-    ring(at.x, at.y, at.r + 4, fade(c.primary, 0.9), 1.2)
+    ring(at.x, at.y, at.r + 4, fade(c.secondary, 0.9), 1.2)
     const right = at.x < f.w - 190
     const x = right ? at.x + at.r + 16 : at.x - at.r - 16
     ctx.textAlign = right ? 'left' : 'right'
     ctx.font = `600 11px ${SANS}`
-    ctx.fillStyle = c.primary
+    ctx.fillStyle = c.secondary
     label(ctx, 'Today’s signal', x, at.y - 3, behind)
     ctx.font = `500 12px ${SANS}`
     ctx.fillStyle = c.foreground

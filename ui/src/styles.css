@@ -1,104 +1,54 @@
 @import "tailwindcss";
-@import "tw-animate-css";
-@import "shadcn/tailwind.css";
-@import "@fontsource-variable/oxanium";
-@import "@fontsource-variable/dm-sans";
+@import "@nerdstep/medina/theme.css";
 
-/* Always dark, since brightness has a meaning here. */
-@custom-variant dark (&:is(.dark *));
+/* Light or dark, as the Theme setting says. Brightness means something here, so it keeps its
+   meaning in both: in dark, what's heard lately shines and the rest sinks into the night. In
+   light, it's the darkest ink and the rest pales toward the page. The star field is a night sky
+   in both: it carries the `dark` class. */
 
 /* Too low for a large cover. */
 @custom-variant short (@media (height < 590px));
 
-/* shadcn tokens, with ROCI's dark palette. `primary` means "press this", and `data` is for
-   measurements. The last few are Tycho's own, for stars. */
+/* Wherever the theme's `dark:` doesn't apply. The star field is dark inside a light window, so
+   a `.dark` inside `.light` stays dark. */
+@custom-variant light {
+  @media (prefers-color-scheme: light) {
+    &:where(:not(.dark, .dark *)) {
+      @slot;
+    }
+  }
+  &:where(.light, .light *):where(:not(.dark, .dark *)) {
+    @slot;
+  }
+}
+
+/* Tycho's own colors: the empty part of the seek bar, and the stars. A star goes from
+   `--star-faded` to `--star` as it's brighter: toward white in the dark, and toward ink in
+   the light. */
 :root {
-  color-scheme: dark;
-  --radius: 0.75rem;
-
-  --background: #0b0d1a;
-  --foreground: #e8eaf5;
-  --card: #14172b;
-  --card-foreground: #e8eaf5;
-  --popover: #14172b;
-  --popover-foreground: #e8eaf5;
-  --primary: #f0833f;
-  --primary-foreground: #1c0d04;
-  --secondary: #1b1f38;
-  --secondary-foreground: #e8eaf5;
-  --muted: #1b1f38;
-  --muted-foreground: #8c90aa;
-  --accent: #2c2230;
-  --accent-foreground: #e8eaf5;
-  --destructive: #ff6b5e;
-  --border: #262a45;
-  --input: #2e3354;
-  --ring: #f0833f;
-  --warning: #ffb86b;
-  --data: #7cdcf7;
-  --data-track: #263a4f;
-  --scrollbar-thumb: #2e3354;
-
-  --uncharted: #6c739c;
-  --star: #e6f8ff;
-  --star-faded: #2c5066;
+  --data-track: light-dark(#d3dce6, #263a4f);
+  --uncharted: light-dark(#8d93b0, #6c739c);
+  --star: light-dark(#0f2d4a, #e6f8ff);
+  --star-faded: light-dark(#a3bccd, #2c5066);
 }
 
 @theme inline {
   /* Below this, there's only room for the player or the library. */
   --breakpoint-wide: 45rem;
-
-  --font-sans: "DM Sans Variable", system-ui, sans-serif;
-  --font-heading: "Oxanium Variable", var(--font-sans);
-
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
-  --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-destructive: var(--destructive);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
-  --color-warning: var(--warning);
-  --color-data: var(--data);
-
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
 }
 
+/* Where Tycho differs from the theme's base styles. */
 @layer base {
-  * {
-    @apply border-border outline-ring/50;
-    scrollbar-color: var(--scrollbar-thumb) transparent;
-  }
-  button:not(:disabled),
   input[type="range"]:not(:disabled) {
     cursor: pointer;
   }
-  html,
-  body,
-  #app {
-    height: 100%;
-  }
   body {
-    @apply overflow-hidden bg-background font-sans text-sm text-foreground antialiased select-none;
+    @apply text-sm select-none;
   }
   h1,
   h2,
   h3 {
-    @apply font-heading font-medium;
+    @apply font-medium;
   }
   ::selection {
     background: color-mix(in srgb, var(--data) 30%, transparent);
@@ -106,17 +56,30 @@
 }
 
 @layer components {
-  /* As bright as `--lit` says, from 0 to 1. */
+  /* As bright as `--lit` says, from 0 to 1: a faded cover sinks into the night. */
   .cover img {
     filter: brightness(calc(0.5 + 0.5 * var(--lit))) saturate(calc(0.4 + 0.6 * var(--lit)));
     transition: filter 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+    /* On a light page it would be a dark blotch, so it pales toward the page instead, as an
+       old print does: the same share toward white as toward black in the dark. */
+    @variant light {
+      filter: saturate(calc(0.4 + 0.6 * var(--lit)));
+      opacity: calc(0.5 + 0.5 * var(--lit));
+      transition-property: filter, opacity;
+    }
   }
   .tile:is(:hover, :focus-within) .cover img {
     filter: brightness(1) saturate(1);
+    @variant light {
+      opacity: 1;
+    }
   }
   /* It changes once a second then. */
   .player .cover img {
     transition: filter 1s linear;
+    @variant light {
+      transition-property: filter, opacity;
+    }
   }
 
   /* Filled up to `--at`. */

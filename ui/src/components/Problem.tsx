@@ -1,9 +1,9 @@
+import { Button } from '@nerdstep/medina/ui/button'
 import { FolderOpen, TriangleAlert, X } from 'lucide-react'
 import { useEffect } from 'react'
 
 import { api, type Failed } from '@/api'
 import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
 import { count } from '@/lib/format'
 import { useRun } from '@/lib/state'
 
