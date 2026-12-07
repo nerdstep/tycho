@@ -1,14 +1,39 @@
 import { ColorSchemeMenu } from '@nerdstep/medina/shell/color-scheme-menu'
+import { AutoUpdateItem, CheckForUpdatesItem } from '@nerdstep/medina/shell/settings-items'
 import { Button } from '@nerdstep/medina/ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@nerdstep/medina/ui/dropdown-menu'
 import { Settings as Icon } from 'lucide-react'
 
-/** The few settings Tycho has: for now, only the theme, as in the other apps. */
-export function Settings() {
+import { api, type Updates } from '@/api'
+
+/** The few settings Tycho has: the theme and updates, as in the other apps. */
+export function Settings({
+  updates,
+  onUpdates,
+  onError,
+}: {
+  updates: Updates | null
+  /** Something about them may have changed. */
+  onUpdates: () => Promise<void>
+  onError: (e: string) => void
+}) {
+  // Undefined if it failed, which is shown like any other failure.
+  const check = async () => {
+    try {
+      const ready = await api.checkForUpdates()
+      void onUpdates()
+      return ready !== null
+    } catch (e) {
+      onError(String(e))
+      return undefined
+    }
+  }
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -18,8 +43,21 @@ export function Settings() {
           </Button>
         }
       />
-      <DropdownMenuContent align="end" className="w-auto min-w-40">
+      <DropdownMenuContent align="end" className="w-52">
         <ColorSchemeMenu />
+        {/* A copy that wasn't installed can't update itself. */}
+        {updates !== null && updates.auto !== null && (
+          <>
+            <DropdownMenuSeparator />
+            <AutoUpdateItem
+              checked={updates.auto}
+              onChange={(on) =>
+                void api.setAutoUpdates(on).then(onUpdates, (e: unknown) => onError(String(e)))
+              }
+            />
+            <CheckForUpdatesItem onCheck={check} />
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )

@@ -16,7 +16,7 @@ tauri-build = { version = "2.7", features = [] }
 [dependencies]
 anyhow = "1"
 image = { version = "0.25", default-features = false }
-medina = { git = "https://github.com/nerdstep/medina", tag = "v0.8.0", features = ["desktop"] }
+medina = { git = "https://github.com/nerdstep/medina", tag = "v0.9.0", features = ["desktop", "updates"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2.12", features = ["tray-icon"] }

@@ -11,6 +11,7 @@ import {
   type Signal,
   type Songs,
   type Tidy,
+  type Updates,
 } from '@/api'
 
 import { missingCovers } from './covers'
@@ -115,6 +116,21 @@ export function useSignal(library: Library | null, onError: (e: string) => void)
     }
   }, [library, onError])
   return signal
+}
+
+/** Whether Tycho updates by itself, and the version that's ready. The second is to ask again. */
+export function useUpdates(onError: (e: string) => void) {
+  const [updates, setUpdates] = useState<Updates | null>(null)
+  const refresh = useCallback(
+    () => api.getUpdates().then(setUpdates, (e: unknown) => onError(String(e))),
+    [onError],
+  )
+  useEffect(() => {
+    void refresh()
+    // One was downloaded while the window was open.
+    return on('update-ready', () => void refresh())
+  }, [refresh])
+  return [updates, refresh] as const
 }
 
 /** Changes every second, so only for what shows it. */

@@ -151,7 +151,7 @@ skips  (id, gap, decided_at)  -- a gap that was left as it is, by what it was ab
 
 ## Design
 
-A Rust library (`core/`), a Tauri 2 app (`src-tauri/`) and a React UI (`ui/`), as in ROCI. `cli/` is a command line for trying out the core. The Tauri app gets the tray icon with "Open Tycho" and "Quit Tycho" around its own items, the opening of the window, staying in the tray once it's closed, and the saving of `settings.json` from [Medina](https://github.com/nerdstep/medina)'s crate, at the tag named in `src-tauri/Cargo.toml`. How the window is built and what the tray's items do stay Tycho's. CI runs Medina's checks on Windows and macOS (`.github/workflows/ci.yml`).
+A Rust library (`core/`), a Tauri 2 app (`src-tauri/`) and a React UI (`ui/`), as in ROCI. `cli/` is a command line for trying out the core. The Tauri app gets the tray icon with "Open Tycho" and "Quit Tycho" around its own items, the opening of the window, staying in the tray once it's closed, the saving of `settings.json` and its updates from [Medina](https://github.com/nerdstep/medina)'s crate, at the tag named in `src-tauri/Cargo.toml`. How the window is built and what the tray's items do stay Tycho's. CI runs Medina's checks on Windows and macOS (`.github/workflows/ci.yml`).
 
 - **Playback:** Symphonia decodes MP3, AAC, FLAC and Ogg Vorbis, and cpal plays it. Windows converts the sample rate and channels. Whether macOS does the same for it is untried. Tracks with the same sample rate follow each other without a gap.
 - **The deck** (`core/src/deck.rs`) ties the player, what's up next and the history together. The window, the tray, the media keys and the panel are only views of it.
@@ -212,6 +212,16 @@ A button next to the zoom buttons, or T, leans the chart back into a galaxy. The
 - **Left alone for 4 seconds, it drifts round,** about once in two and a half minutes, 30 times a second. That's about 6% of one core. It holds still while the mouse is on a star or an album is picked, so nothing slides away from under it.
 - **The marks for a picked album and today's signal** go around its stars wherever they are, at any angle.
 - **For now, a "Pretend history" button** makes up a year of listening on screen, without saving it, to judge what it looks like with many charted stars. It goes before Tycho is public.
+
+### Updates and releases
+
+Tycho updates itself from its GitHub releases, through Medina's `updates`. It checks a minute after it starts and every 6 hours, downloads a new version, and checks it against the public key in `tauri.conf.json`. "Update automatically" in the settings menu turns the checks off, and "Check for updates" looks now.
+
+- **With the window closed and nothing playing, it installs by itself** and comes back in the tray. That's Windows only: its installer can start the new version without the window, and macOS can't be told to. An update that was tried this way isn't tried again for a day, so one that fails can't restart Tycho over and over.
+- **Otherwise it waits.** A bar at the top of the window says the version is ready, with "What's new" and "Restart to update".
+- **A copy that wasn't installed never updates itself,** nor does a test copy.
+- **A release** is `bun run release 0.1.0`, which tags it, and the Release workflow, which builds the Windows installer and the macOS app into a draft. Both come from Medina, and so do the update bar and the two settings items. What's Tycho's is `src-tauri/src/updates.rs`: when nobody would notice, what to save before the installer ends it, and the commands the window calls.
+- **Not tried yet:** a real update. It takes two releases, and the second one is the test.
 
 ### The panel
 

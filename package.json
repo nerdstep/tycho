@@ -11,10 +11,11 @@
     "lint:md": "markdownlint-cli2",
     "check": "tsc --noEmit && oxlint && oxfmt --check ui vite.config.ts oxfmt.config.ts && markdownlint-cli2",
     "test": "bun test ui",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "release": "pwsh -NoProfile -File node_modules/@nerdstep/medina/scripts/release.ps1 -Name Tycho"
   },
   "dependencies": {
-    "@nerdstep/medina": "github:nerdstep/medina#v0.8.0",
+    "@nerdstep/medina": "github:nerdstep/medina#v0.9.0",
     "@tauri-apps/api": "^2.13.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

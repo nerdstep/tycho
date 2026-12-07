@@ -1,0 +1,13 @@
+# Changelog
+
+Changes that people using Tycho will notice. Add a line under **Unreleased** as they land. `bun run release` renames that section to the new version, and it becomes the text of the GitHub release.
+
+## Unreleased
+
+- The first release. Tycho plays the music in the folders you give it, charts each track as you hear it, and lets the ones you neglect fade.
+- **Today's signal:** once a day, one forgotten album and why it's worth another listen.
+- **The star field:** your whole collection as a sky, with the oldest music in the middle.
+- **Tidy up:** finds what's missing or misspelled in your tags, one question at a time. Nothing in a file changes until you've seen the list and said yes, and it can be undone.
+- **Theme:** light or dark as your computer is, or always one of them.
+- **Updates:** Tycho updates itself. On Windows it does that while its window is closed and nothing is playing. Otherwise a bar at the top offers to restart. Settings can turn it off.
+- On Windows, a small player on the desktop and the media keys. The Mac version has neither yet.

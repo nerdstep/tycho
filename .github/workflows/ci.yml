@@ -22,7 +22,7 @@ jobs:
     name: CI
     # The checks all the apps share: the UI's, then the Rust ones on Windows and macOS. The Cargo
     # workspace is at the root, which is the default.
-    uses: nerdstep/medina/.github/workflows/ci.yml@v0.8.0
+    uses: nerdstep/medina/.github/workflows/ci.yml@v0.9.0
     with:
       rust-matrix: >-
         [

@@ -1,0 +1,38 @@
+name: Release
+
+# Pushing a version tag (`bun run release` does it) checks the tagged commit, then builds the
+# Windows installer and the macOS app into a draft GitHub release. The release text is the
+# version's section of CHANGELOG.md plus release-footer.md. Check the draft, then publish it.
+#
+# Started by hand, it's a dry run: it builds both from the branch it's started on and releases
+# nothing.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  release:
+    name: Release
+    needs: ci
+    permissions:
+      contents: write
+    # What every app does with a version tag.
+    uses: nerdstep/medina/.github/workflows/release.yml@v0.9.0
+    with:
+      name: Tycho
+      # macos-latest is Apple Silicon.
+      os: '["windows-latest", "macos-latest"]'
+      dry-run: ${{ github.event_name != 'push' }}
+    secrets:
+      # The updater's key, which has no password.
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}

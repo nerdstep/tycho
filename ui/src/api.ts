@@ -212,6 +212,14 @@ export interface Heard {
   at: number
 }
 
+/** The same as `Info` in Medina's `updates`. */
+export interface Updates {
+  /** Whether Tycho updates by itself. Null if this copy can't update itself. */
+  auto: boolean | null
+  /** The version that's downloaded and ready to install. */
+  ready: string | null
+}
+
 export const api = {
   getLibrary: () => invoke<Library>('get_library'),
   search: (query: string) => invoke<Matches>('search', { query }),
@@ -270,6 +278,13 @@ export const api = {
   seek: (toMs: number) => invoke<void>('seek', { toMs: Math.round(toMs) }),
   setVolume: (volume: number) => invoke<void>('set_volume', { volume }),
   dismiss: () => invoke<void>('dismiss'),
+  getUpdates: () => invoke<Updates>('get_updates'),
+  setAutoUpdates: (auto: boolean) => invoke<void>('set_auto_updates', { on: auto }),
+  /** Checks now. Resolves to the version that's ready to install. */
+  checkForUpdates: () => invoke<string | null>('check_for_updates'),
+  /** If it works, Tycho closes and comes back as the new version. */
+  installUpdate: () => invoke<void>('install_update'),
+  openRelease: () => invoke<void>('open_release'),
 }
 
 interface Events {
@@ -279,6 +294,8 @@ interface Events {
   progress: Progress
   heard: Heard
   signal: Signal | null
+  /** The version that's ready, once it's downloaded. */
+  'update-ready': string
 }
 
 /** Returns what stops it. */
