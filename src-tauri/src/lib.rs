@@ -8,6 +8,7 @@ mod panel;
 mod player;
 mod signal;
 mod tidy;
+mod updates;
 
 use std::{path::PathBuf, sync::RwLock};
 
@@ -58,6 +59,16 @@ impl Tycho {
     }
 }
 
+/// What quitting does last. An update's installer ends Tycho without the usual exit, so it
+/// does this first.
+fn shut_down(app: &tauri::AppHandle) {
+    let tycho = app.state::<Tycho>();
+    tycho.save_settings();
+    #[cfg(windows)]
+    tycho.panel.turn_off();
+    tycho.deck.shut_down();
+}
+
 /// Every thread that needs the database has a connection of its own.
 fn open_db(folder: &std::path::Path) -> anyhow::Result<Db> {
     Db::open(&folder.join("tycho.db"))
@@ -100,8 +111,10 @@ pub fn run() {
                     .build(),
             );
     }
+    let is_test = test_folder.is_some();
     builder
         .plugin(tauri_plugin_dialog::init())
+        .plugin(medina::updates::plugin())
         .register_asynchronous_uri_scheme_protocol("cover", covers::serve)
         .invoke_handler(tauri::generate_handler![
             library::get_library,
@@ -142,6 +155,11 @@ pub fn run() {
             tidy::search_for,
             tidy::open_discogs_tokens,
             tidy::show_found,
+            updates::get_updates,
+            updates::set_auto_updates,
+            updates::check_for_updates,
+            updates::install_update,
+            updates::open_release,
         ])
         .setup(move |app| {
             let folder = match test_folder {
@@ -149,6 +167,7 @@ pub fn run() {
                 None => app.path().app_data_dir()?,
             };
             let db = open_db(&folder)?;
+            app.manage(updates::new(&folder, is_test));
             let library = Library::new(db.songs()?);
             let settings: Settings = store::load(&folder.join(SETTINGS));
             let handle = app.handle().clone();
@@ -182,7 +201,11 @@ pub fn run() {
             library::back_up(app.handle());
             #[cfg(windows)]
             signal::watch(app.handle());
-            desktop::show_main(app.handle());
+            medina::updates::start(app.handle())?;
+            // After an update that installed by itself, it stays in the tray.
+            if medina::desktop::starts_open(std::env::args()) {
+                desktop::show_main(app.handle());
+            }
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -198,13 +221,7 @@ pub fn run() {
                 RunEvent::WindowEvent { event: WindowEvent::Destroyed, .. } => {
                     app.state::<Tycho>().save_settings();
                 }
-                RunEvent::Exit => {
-                    let tycho = app.state::<Tycho>();
-                    tycho.save_settings();
-                    #[cfg(windows)]
-                    tycho.panel.turn_off();
-                    tycho.deck.shut_down();
-                }
+                RunEvent::Exit => shut_down(app),
                 _ => {}
             }
         });

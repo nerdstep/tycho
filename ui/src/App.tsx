@@ -1,3 +1,4 @@
+import { UpdateBar } from '@nerdstep/medina/shell/update-bar'
 import { Button } from '@nerdstep/medina/ui/button'
 import {
   LayoutGrid,
@@ -22,7 +23,15 @@ import { Results } from './components/Results'
 import { Settings } from './components/Settings'
 import { StarField } from './components/StarField'
 import { TidyPage } from './components/Tidy'
-import { RunContext, useLibrary, useSearch, useSignal, useSongs, useTidy } from './lib/state'
+import {
+  RunContext,
+  useLibrary,
+  useSearch,
+  useSignal,
+  useSongs,
+  useTidy,
+  useUpdates,
+} from './lib/state'
 import { cn } from './lib/utils'
 
 export function App() {
@@ -31,6 +40,7 @@ export function App() {
   const songs = useSongs()
   const signal = useSignal(library, setFailed)
   const [tidy, refreshTidy] = useTidy(library, setFailed)
+  const [updates, refreshUpdates] = useUpdates(setFailed)
   const [tidying, setTidying] = useState(false)
   const [query, setQuery] = useState('')
   const matches = useSearch(query, library)
@@ -81,196 +91,207 @@ export function App() {
 
   return (
     <RunContext value={run}>
-      <div className="flex h-full">
-        <section
-          aria-label="Library"
-          className={cn('flex min-w-0 flex-1 flex-col', small === 'player' && 'max-wide:hidden')}
-        >
-          {!isEmpty && (
-            <div className="flex items-center gap-2 px-3 pt-4 pb-3 wide:gap-3 wide:px-5">
-              <Mark />
-              <label className="flex h-10 min-w-0 flex-1 items-center gap-2.5 rounded-lg border bg-card px-3 text-muted-foreground focus-within:border-input focus-within:ring-3 focus-within:ring-ring/50">
-                <Search className="size-4.5 shrink-0" />
-                <input
-                  ref={search}
-                  value={query}
-                  onChange={(e) => find(e.target.value)}
-                  placeholder="Search"
-                  aria-label="Search albums, artists and tracks"
-                  autoComplete="off"
-                  spellCheck={false}
-                  className="peer min-w-0 flex-1 bg-transparent text-foreground caret-primary outline-none select-text placeholder:text-muted-foreground"
+      <div className="flex h-full flex-col">
+        {updates?.ready && (
+          <UpdateBar
+            name="Tycho"
+            version={updates.ready}
+            // If it works, Tycho closes and comes back as the new version.
+            onInstall={() => api.installUpdate().catch((e: unknown) => setFailed(String(e)))}
+            onWhatsNew={() => run(api.openRelease)}
+          />
+        )}
+        <div className="flex min-h-0 flex-1">
+          <section
+            aria-label="Library"
+            className={cn('flex min-w-0 flex-1 flex-col', small === 'player' && 'max-wide:hidden')}
+          >
+            {!isEmpty && (
+              <div className="flex items-center gap-2 px-3 pt-4 pb-3 wide:gap-3 wide:px-5">
+                <Mark />
+                <label className="flex h-10 min-w-0 flex-1 items-center gap-2.5 rounded-lg border bg-card px-3 text-muted-foreground focus-within:border-input focus-within:ring-3 focus-within:ring-ring/50">
+                  <Search className="size-4.5 shrink-0" />
+                  <input
+                    ref={search}
+                    value={query}
+                    onChange={(e) => find(e.target.value)}
+                    placeholder="Search"
+                    aria-label="Search albums, artists and tracks"
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="peer min-w-0 flex-1 bg-transparent text-foreground caret-primary outline-none select-text placeholder:text-muted-foreground"
+                  />
+                  {query === '' ? (
+                    <kbd className="rounded border border-input px-1.5 font-sans text-xs peer-focus:hidden max-wide:hidden">
+                      /
+                    </kbd>
+                  ) : (
+                    <IconButton icon={X} label="Clear" size="icon-sm" onClick={() => find('')} />
+                  )}
+                </label>
+                <Views
+                  value={view}
+                  onChange={setView}
+                  // Something else is shown in place of the library, with its own way back.
+                  disabled={tidying || album !== undefined || matches !== null}
                 />
-                {query === '' ? (
-                  <kbd className="rounded border border-input px-1.5 font-sans text-xs peer-focus:hidden max-wide:hidden">
-                    /
-                  </kbd>
-                ) : (
-                  <IconButton icon={X} label="Clear" size="icon-sm" onClick={() => find('')} />
+                <Button className="h-10 px-3.5" onClick={() => run(api.shuffle)}>
+                  <Shuffle className="size-4.5" />
+                  Shuffle
+                </Button>
+                {(tidy.gaps.length > 0 || tidy.decisions.length > 0) && (
+                  <Button
+                    variant="outline"
+                    aria-label={`Tidy up, ${tidy.gaps.length} gaps`}
+                    aria-pressed={tidying}
+                    title={tidying ? 'Back to the library' : 'Tidy up'}
+                    className="h-10 gap-2 px-3 aria-pressed:border-data/50 aria-pressed:bg-muted"
+                    onClick={() => {
+                      setOpened(null)
+                      setTidying(!tidying)
+                      setSmall('library')
+                    }}
+                  >
+                    <WandSparkles className="size-4.5" />
+                    {tidy.gaps.length > 0 && (
+                      <span className="text-data tabular-nums">{tidy.gaps.length}</span>
+                    )}
+                  </Button>
                 )}
-              </label>
-              <Views
-                value={view}
-                onChange={setView}
-                // Something else is shown in place of the library, with its own way back.
-                disabled={tidying || album !== undefined || matches !== null}
-              />
-              <Button className="h-10 px-3.5" onClick={() => run(api.shuffle)}>
-                <Shuffle className="size-4.5" />
-                Shuffle
-              </Button>
-              {(tidy.gaps.length > 0 || tidy.decisions.length > 0) && (
+                <Folders
+                  folders={library.folders}
+                  isScanning={scan.running !== null}
+                  onChange={() => void reload()}
+                  onScan={() => setSonar((n) => n + 1)}
+                />
+                <Settings updates={updates} onUpdates={refreshUpdates} onError={setFailed} />
                 <Button
                   variant="outline"
-                  aria-label={`Tidy up, ${tidy.gaps.length} gaps`}
-                  aria-pressed={tidying}
-                  title={tidying ? 'Back to the library' : 'Tidy up'}
-                  className="h-10 gap-2 px-3 aria-pressed:border-data/50 aria-pressed:bg-muted"
-                  onClick={() => {
-                    setOpened(null)
-                    setTidying(!tidying)
-                    setSmall('library')
-                  }}
+                  aria-label="Show what’s playing"
+                  className="size-10 wide:hidden"
+                  onClick={() => setSmall('player')}
                 >
-                  <WandSparkles className="size-4.5" />
-                  {tidy.gaps.length > 0 && (
-                    <span className="text-data tabular-nums">{tidy.gaps.length}</span>
-                  )}
+                  <ListMusic className="size-4.5" />
                 </Button>
-              )}
-              <Folders
-                folders={library.folders}
-                isScanning={scan.running !== null}
-                onChange={() => void reload()}
+              </div>
+            )}
+            {problem && (
+              <Problem
+                text={problem}
+                className={cn('px-3 pb-3 wide:px-5', isEmpty && 'pt-3')}
+                onSeen={() => (failed === null ? setSeen(scan) : setFailed(null))}
+              />
+            )}
+            {scan.failed.length > 0 && !isSeen && (
+              <FailedFiles
+                files={scan.failed}
+                className={cn('px-3 pb-3 wide:px-5', isEmpty && 'pt-3')}
+                onSeen={() => setSeen(scan)}
+              />
+            )}
+            {isEmpty ? (
+              <Welcome
+                scan={scan}
+                onAdded={() => void reload()}
                 onScan={() => setSonar((n) => n + 1)}
               />
-              <Settings />
-              <Button
-                variant="outline"
-                aria-label="Show what’s playing"
-                className="size-10 wide:hidden"
-                onClick={() => setSmall('player')}
-              >
-                <ListMusic className="size-4.5" />
-              </Button>
-            </div>
-          )}
-          {problem && (
-            <Problem
-              text={problem}
-              className={cn('px-3 pb-3 wide:px-5', isEmpty && 'pt-3')}
-              onSeen={() => (failed === null ? setSeen(scan) : setFailed(null))}
-            />
-          )}
-          {scan.failed.length > 0 && !isSeen && (
-            <FailedFiles
-              files={scan.failed}
-              className={cn('px-3 pb-3 wide:px-5', isEmpty && 'pt-3')}
-              onSeen={() => setSeen(scan)}
-            />
-          )}
-          {isEmpty ? (
-            <Welcome
-              scan={scan}
-              onAdded={() => void reload()}
-              onScan={() => setSonar((n) => n + 1)}
-            />
-          ) : (
-            <>
-              {scan.running && scan.running[0] < scan.running[1] && (
-                <div className="px-3 pb-3 wide:px-5">
-                  <Reading running={scan.running} />
-                </div>
-              )}
-              <Albums
-                albums={library.albums}
-                signal={signal}
-                signalInPlayer={!songs.current}
-                sky={sky}
-                playing={songs.current?.album}
-                hidden={view !== 'albums' || tidying || album !== undefined || matches !== null}
-                onOpen={open}
-              />
-              <StarField
-                albums={library.albums}
-                sky={sky}
-                signal={signal}
-                current={songs.current}
-                sonar={sonar}
-                entered={entered}
-                isScanning={scan.running !== null}
-                hidden={view !== 'stars' || tidying || album !== undefined || matches !== null}
-                onOpen={open}
-              />
-              {tidying && album === undefined && matches === null && (
-                <TidyPage
-                  tidy={tidy}
-                  places={places}
+            ) : (
+              <>
+                {scan.running && scan.running[0] < scan.running[1] && (
+                  <div className="px-3 pb-3 wide:px-5">
+                    <Reading running={scan.running} />
+                  </div>
+                )}
+                <Albums
+                  albums={library.albums}
+                  signal={signal}
+                  signalInPlayer={!songs.current}
                   sky={sky}
-                  onBack={() => setTidying(false)}
+                  playing={songs.current?.album}
+                  hidden={view !== 'albums' || tidying || album !== undefined || matches !== null}
                   onOpen={open}
-                  onChange={() => void refreshTidy()}
                 />
-              )}
-              {matches && (
-                <Results
-                  query={query}
-                  matches={matches}
-                  places={places}
+                <StarField
+                  albums={library.albums}
                   sky={sky}
-                  playing={playing}
-                  hidden={album !== undefined}
+                  signal={signal}
+                  current={songs.current}
+                  sonar={sonar}
+                  entered={entered}
+                  isScanning={scan.running !== null}
+                  hidden={view !== 'stars' || tidying || album !== undefined || matches !== null}
                   onOpen={open}
-                  onClear={() => {
-                    find('')
-                    search.current?.focus()
-                  }}
                 />
-              )}
-              {album && (
-                <AlbumPage
-                  key={album.id}
-                  album={album}
-                  sky={sky}
-                  playing={playing}
-                  back={
-                    matches
-                      ? 'Search results'
-                      : tidying
-                        ? 'Tidy up'
-                        : view === 'stars'
-                          ? 'Star field'
-                          : 'Albums'
-                  }
-                  onBack={() => setOpened(null)}
-                  onArtist={find}
-                />
-              )}
-            </>
-          )}
-        </section>
-        {(!isEmpty || songs.current) && (
-          <aside
-            aria-label="Player"
-            className={cn(
-              'flex w-full shrink-0 flex-col pt-4 wide:w-82 wide:border-l wide:bg-card/60',
-              small === 'library' && 'max-wide:hidden',
+                {tidying && album === undefined && matches === null && (
+                  <TidyPage
+                    tidy={tidy}
+                    places={places}
+                    sky={sky}
+                    onBack={() => setTidying(false)}
+                    onOpen={open}
+                    onChange={() => void refreshTidy()}
+                  />
+                )}
+                {matches && (
+                  <Results
+                    query={query}
+                    matches={matches}
+                    places={places}
+                    sky={sky}
+                    playing={playing}
+                    hidden={album !== undefined}
+                    onOpen={open}
+                    onClear={() => {
+                      find('')
+                      search.current?.focus()
+                    }}
+                  />
+                )}
+                {album && (
+                  <AlbumPage
+                    key={album.id}
+                    album={album}
+                    sky={sky}
+                    playing={playing}
+                    back={
+                      matches
+                        ? 'Search results'
+                        : tidying
+                          ? 'Tidy up'
+                          : view === 'stars'
+                            ? 'Star field'
+                            : 'Albums'
+                    }
+                    onBack={() => setOpened(null)}
+                    onArtist={find}
+                  />
+                )}
+              </>
             )}
-          >
-            <div className="px-4 pb-3 wide:hidden">
-              <Button
-                variant="outline"
-                size="lg"
-                className="w-full"
-                onClick={() => setSmall('library')}
-              >
-                <LibraryIcon />
-                Find music
-              </Button>
-            </div>
-            <Player songs={songs} places={places} sky={sky} signal={signal} onOpen={open} />
-          </aside>
-        )}
+          </section>
+          {(!isEmpty || songs.current) && (
+            <aside
+              aria-label="Player"
+              className={cn(
+                'flex w-full shrink-0 flex-col pt-4 wide:w-82 wide:border-l wide:bg-card/60',
+                small === 'library' && 'max-wide:hidden',
+              )}
+            >
+              <div className="px-4 pb-3 wide:hidden">
+                <Button
+                  variant="outline"
+                  size="lg"
+                  className="w-full"
+                  onClick={() => setSmall('library')}
+                >
+                  <LibraryIcon />
+                  Find music
+                </Button>
+              </div>
+              <Player songs={songs} places={places} sky={sky} signal={signal} onOpen={open} />
+            </aside>
+          )}
+        </div>
       </div>
     </RunContext>
   )
