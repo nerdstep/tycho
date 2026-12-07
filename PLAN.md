@@ -149,7 +149,7 @@ skips  (id, gap, decided_at)  -- a gap that was left as it is, by what it was ab
 
 ## Design
 
-A Rust library (`core/`), a Tauri 2 app (`src-tauri/`) and a React UI (`ui/`), as in ROCI. `cli/` is a command line for trying out the core.
+A Rust library (`core/`), a Tauri 2 app (`src-tauri/`) and a React UI (`ui/`), as in ROCI. `cli/` is a command line for trying out the core. The Tauri app gets the tray icon with "Open Tycho" and "Quit Tycho" around its own items, the opening of the window, staying in the tray once it's closed, and the saving of `settings.json` from [Medina](https://github.com/nerdstep/medina)'s crate, at the tag named in `src-tauri/Cargo.toml`. How the window is built and what the tray's items do stay Tycho's.
 
 - **Playback:** Symphonia decodes MP3, AAC, FLAC and Ogg Vorbis, and cpal plays it. Windows converts the sample rate and channels. Tracks with the same sample rate follow each other without a gap.
 - **The deck** (`core/src/deck.rs`) ties the player, what's up next and the history together. The window, the tray, the media keys and the panel are only views of it.
@@ -164,7 +164,7 @@ A Rust library (`core/`), a Tauri 2 app (`src-tauri/`) and a React UI (`ui/`), a
 
 It uses the theme it shares with the other apps, with the same fonts. The theme comes from [Medina](https://github.com/nerdstep/medina), as the TypeScript, oxlint, oxfmt and Vite config, the buttons, the menus, the tooltips and the Theme setting do, at the tag named in `package.json`. As in ROCI, the accent means "press this" and cyan is a measurement. The accent was orange until it became the teal that all the apps share. The station in the header keeps the icon's orange, as it's the icon and not something to press.
 
-It's light or dark as the system has it, or as the **Theme** setting says: System, Light or Dark, in a settings menu next to the folders, as in the other apps. It was always dark at first, since brightness has a meaning here. It keeps that meaning in both:
+It's light or dark as the system has it, or as the **Theme** setting says: System, Light or Dark, in a settings menu next to the folders, as in the other apps. The page tells Tauri the choice once it has loaded, and the title bar follows. The window is built hidden and shown in the theme's background for the app's theme, so it doesn't flash while the page loads. Known gap: the first window of a run opens in the system's colors when someone chose the other one, and turns once the page has loaded, as only the page knows the choice. Every window after that in the run opens in the right colors. It was always dark at first, since brightness has a meaning here. It keeps that meaning in both:
 
 - **In dark,** what was heard lately is brightest, and the rest sinks into the night.
 - **In light,** what was heard lately is the darkest ink, and the rest pales toward the page.
