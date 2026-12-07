@@ -15,28 +15,41 @@ use tycho_core::panel::HOTKEY;
 
 use crate::{Tycho, library, panel, player};
 
-/// The page's own, so nothing flashes while it loads.
-const BACKGROUND: Color = Color(0x0b, 0x0d, 0x1a, 0xff);
+/// The theme's `--background` in light and in dark, so nothing flashes while the page loads.
+const LIGHT: Color = Color(0xf5, 0xf6, 0xfa, 0xff);
+const DARK: Color = Color(0x0b, 0x0d, 0x1a, 0xff);
 
 /// Opens the window, or brings it to the front.
 pub fn show_main(app: &AppHandle) {
     desktop::show_main(app, build);
 }
 
-/// Builds the window, when there's none.
+/// Builds the window, when there's none. It's left hidden: Medina shows it once it has its
+/// colors and window-state has put it back where it was.
 fn build(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     /// What it was designed for.
     const WANTED: (f64, f64) = (1180.0, 800.0);
     // Something may have changed since it was last open.
     library::refresh(app, false);
     let (width, height) = desktop::fit_screen(app, WANTED);
-    WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::default())
+    // No theme of its own, so it takes the app's: the system's until the page sets the one
+    // someone chose, and theirs for every window after that. The first window of a run still
+    // opens in the system's colors when they chose the other one, as only the page knows that.
+    let window = WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::default())
         .title("Tycho")
         .inner_size(width, height)
         .min_inner_size(360.0, 480.0)
-        .theme(Some(Theme::Dark))
-        .background_color(BACKGROUND)
-        .build()
+        .visible(false)
+        .build()?;
+    let background = match window.theme() {
+        Ok(Theme::Light) => LIGHT,
+        _ => DARK,
+    };
+    // A window without it still works, and a hidden one would stay hidden.
+    if let Err(e) = window.set_background_color(Some(background)) {
+        eprintln!("coloring the window failed: {e}");
+    }
+    Ok(window)
 }
 
 pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
