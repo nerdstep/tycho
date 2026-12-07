@@ -149,7 +149,7 @@ skips  (id, gap, decided_at)  -- a gap that was left as it is, by what it was ab
 
 ## Design
 
-A Rust library (`core/`), a Tauri 2 app (`src-tauri/`) and a React UI (`ui/`), as in ROCI. `cli/` is a command line for trying out the core.
+A Rust library (`core/`), a Tauri 2 app (`src-tauri/`) and a React UI (`ui/`), as in ROCI. `cli/` is a command line for trying out the core. The Tauri app gets the tray icon with "Open Tycho" and "Quit Tycho" around its own items, the opening of the window, staying in the tray once it's closed, and the saving of `settings.json` from [Medina](https://github.com/nerdstep/medina)'s crate, at the tag named in `src-tauri/Cargo.toml`. How the window is built and what the tray's items do stay Tycho's.
 
 - **Playback:** Symphonia decodes MP3, AAC, FLAC and Ogg Vorbis, and cpal plays it. Windows converts the sample rate and channels. Tracks with the same sample rate follow each other without a gap.
 - **The deck** (`core/src/deck.rs`) ties the player, what's up next and the history together. The window, the tray, the media keys and the panel are only views of it.

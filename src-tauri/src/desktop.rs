@@ -3,10 +3,11 @@
 use std::{os::windows::process::CommandExt, path::Path, process::Command};
 
 use anyhow::{Context, Result, ensure};
+use medina::desktop;
+pub use medina::desktop::MAIN_WINDOW;
 use tauri::{
-    AppHandle, Manager, Theme, WebviewUrl, WebviewWindowBuilder,
-    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
-    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    AppHandle, Manager, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    menu::{CheckMenuItem, IsMenuItem, MenuItem, PredefinedMenuItem},
     window::Color,
 };
 
@@ -14,46 +15,28 @@ use tycho_core::panel::HOTKEY;
 
 use crate::{Tycho, library, panel, player};
 
-pub const MAIN_WINDOW: &str = "main";
-const TRAY: &str = "main";
 /// The page's own, so nothing flashes while it loads.
 const BACKGROUND: Color = Color(0x0b, 0x0d, 0x1a, 0xff);
 
 /// Opens the window, or brings it to the front.
 pub fn show_main(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-        return;
-    }
-    // Something may have changed since it was last open.
-    library::refresh(app, false);
-    let app = app.clone();
-    // On its own thread: on Windows, creating a window inside an event handler deadlocks.
-    std::thread::spawn(move || {
-        let (width, height) = size(&app);
-        let window = WebviewWindowBuilder::new(&app, MAIN_WINDOW, WebviewUrl::default())
-            .title("Tycho")
-            .inner_size(width, height)
-            .min_inner_size(360.0, 480.0)
-            .theme(Some(Theme::Dark))
-            .background_color(BACKGROUND)
-            .build();
-        if let Err(e) = window {
-            eprintln!("opening the window failed: {e}");
-        }
-    });
+    desktop::show_main(app, build);
 }
 
-/// What it was designed for, or what the screen has room for.
-fn size(app: &AppHandle) -> (f64, f64) {
+/// Builds the window, when there's none.
+fn build(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    /// What it was designed for.
     const WANTED: (f64, f64) = (1180.0, 800.0);
-    /// The title bar, and a little space.
-    const AROUND: f64 = 48.0;
-    let Ok(Some(screen)) = app.primary_monitor() else { return WANTED };
-    let room = screen.work_area().size.to_logical::<f64>(screen.scale_factor());
-    (WANTED.0.min(room.width - AROUND), WANTED.1.min(room.height - AROUND))
+    // Something may have changed since it was last open.
+    library::refresh(app, false);
+    let (width, height) = desktop::fit_screen(app, WANTED);
+    WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::default())
+        .title("Tycho")
+        .inner_size(width, height)
+        .min_inner_size(360.0, 480.0)
+        .theme(Some(Theme::Dark))
+        .background_color(BACKGROUND)
+        .build()
 }
 
 pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
@@ -70,67 +53,40 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     )?;
     let forward =
         MenuItem::with_id(app, "forward", "Bring the panel forward", has_panel, Some(HOTKEY))?;
-    let menu = Menu::with_items(
-        app,
-        &[
-            &item("open", "Open Tycho")?,
-            &separator()?,
-            &item("pause", "Play or pause")?,
-            &item("skip", "Next")?,
-            &item("shuffle", "Shuffle")?,
-            &separator()?,
-            &panel,
-            &forward,
-            &separator()?,
-            &item("quit", "Quit Tycho")?,
-        ],
-    )?;
-    let mut tray = TrayIconBuilder::with_id(TRAY)
-        .tooltip("Tycho")
-        .menu(&menu)
-        .show_menu_on_left_click(false)
-        .on_menu_event(move |app, event| match event.id().as_ref() {
-            "open" => show_main(app),
-            "pause" => in_background(app, |tycho| tycho.deck.play_pause()),
-            "skip" => in_background(app, |tycho| tycho.deck.skip()),
-            "shuffle" => in_background(app, player::start_shuffle),
-            // The click has already changed the check mark.
-            "panel" => {
-                if let Err(e) = panel::set(app, panel.is_checked().unwrap_or(false)) {
-                    eprintln!("showing the panel failed: {e:#}");
-                }
-                let tycho = app.state::<Tycho>();
-                let is_on = tycho.panel.is_on();
-                let _ = panel.set_checked(is_on);
-                let _ = forward.set_enabled(is_on);
-                tycho.save_settings();
+    let (pause, skip, shuffle) =
+        (item("pause", "Play or pause")?, item("skip", "Next")?, item("shuffle", "Shuffle")?);
+    let separators = [separator()?, separator()?, separator()?];
+    // Between "Open Tycho" and "Quit Tycho", which every app's tray menu has.
+    let between: [&dyn IsMenuItem<tauri::Wry>; 8] =
+        [&separators[0], &pause, &skip, &shuffle, &separators[1], &panel, &forward, &separators[2]];
+    let (panel, forward) = (panel.clone(), forward.clone());
+    desktop::setup_tray(app, "Tycho", &between, show_main, move |app, item| match item {
+        "pause" => in_background(app, |tycho| tycho.deck.play_pause()),
+        "skip" => in_background(app, |tycho| tycho.deck.skip()),
+        "shuffle" => in_background(app, player::start_shuffle),
+        // The click has already changed the check mark.
+        "panel" => {
+            if let Err(e) = panel::set(app, panel.is_checked().unwrap_or(false)) {
+                eprintln!("showing the panel failed: {e:#}");
             }
-            "forward" => app.state::<Tycho>().panel.come_forward(),
-            "quit" => app.exit(0),
-            _ => {}
-        })
-        .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                ..
-            } = event
-            {
-                show_main(tray.app_handle());
-            }
-        });
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
-    }
-    tray.build(app)?;
+            let tycho = app.state::<Tycho>();
+            let is_on = tycho.panel.is_on();
+            let _ = panel.set_checked(is_on);
+            let _ = forward.set_enabled(is_on);
+            tycho.save_settings();
+        }
+        "forward" => app.state::<Tycho>().panel.come_forward(),
+        _ => {}
+    })?;
     Ok(())
 }
 
-/// Menu events arrive on the main thread. Other threads need that one to change the tray, so
-/// it mustn't wait for them.
+/// Medina's, for what only needs Tycho.
 fn in_background(app: &AppHandle, act: impl FnOnce(&Tycho) + Send + 'static) {
-    let app = app.clone();
-    std::thread::spawn(move || act(&app.state::<Tycho>()));
+    desktop::in_background(app, |app| {
+        act(&app.state::<Tycho>());
+        Ok(())
+    });
 }
 
 /// Opens the file's folder in Explorer, with the file selected.
@@ -202,7 +158,7 @@ pub fn url_encoded(text: &str) -> String {
 pub fn show_playing(app: &AppHandle) {
     /// Windows cuts it off there.
     const LONGEST: usize = 127;
-    let Some(tray) = app.tray_by_id(TRAY) else { return };
+    let Some(tray) = desktop::tray(app) else { return };
     let tycho = app.state::<Tycho>();
     let playing = {
         let library = tycho.library();

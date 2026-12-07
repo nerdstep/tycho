@@ -5,11 +5,11 @@ mod media;
 mod panel;
 mod player;
 mod signal;
-mod store;
 mod tidy;
 
 use std::{path::PathBuf, sync::RwLock};
 
+use medina::store;
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, RunEvent, WindowEvent};
 use tauri_plugin_window_state::StateFlags;
@@ -175,19 +175,21 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while starting Tycho")
-        .run(|app, event| match event {
+        .run(|app, event| {
             // Closing the window destroys it, which frees WebView2's memory. The music goes on,
             // and the app stays in the tray. Quitting from there comes with an exit code.
-            RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
-            RunEvent::WindowEvent { event: WindowEvent::Destroyed, .. } => {
-                app.state::<Tycho>().save_settings();
+            medina::desktop::stay_in_tray(&event);
+            match event {
+                RunEvent::WindowEvent { event: WindowEvent::Destroyed, .. } => {
+                    app.state::<Tycho>().save_settings();
+                }
+                RunEvent::Exit => {
+                    let tycho = app.state::<Tycho>();
+                    tycho.save_settings();
+                    tycho.panel.turn_off();
+                    tycho.deck.shut_down();
+                }
+                _ => {}
             }
-            RunEvent::Exit => {
-                let tycho = app.state::<Tycho>();
-                tycho.save_settings();
-                tycho.panel.turn_off();
-                tycho.deck.shut_down();
-            }
-            _ => {}
         });
 }
