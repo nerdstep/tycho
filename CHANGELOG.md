@@ -4,6 +4,8 @@ Changes that people using Tycho will notice. Add a line under **Unreleased** as 
 
 ## Unreleased
 
+## 0.1.0 (2026-12-06)
+
 - The first release. Tycho plays the music in the folders you give it, charts each track as you hear it, and lets the ones you neglect fade.
 - **Today's signal:** once a day, one forgotten album and why it's worth another listen.
 - **The star field:** your whole collection as a sky, with the oldest music in the middle.

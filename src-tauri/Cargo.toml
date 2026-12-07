@@ -1,6 +1,6 @@
 [package]
 name = "tycho"
-version = "0.0.0"
+version = "0.1.0"
 description = "A music player for rediscovering a collection you already own"
 edition = "2024"
 license = "MIT"
