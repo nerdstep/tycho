@@ -4,6 +4,9 @@ Changes that people using Tycho will notice. Add a line under **Unreleased** as 
 
 ## Unreleased
 
+- **Check for updates** in Settings now answers. It stayed on "Checking…" until the menu was closed.
+- When you let Tycho look an album up, it tells MusicBrainz and Discogs which version of Tycho is asking. It said 0.0.0.
+
 ## 0.1.0 (2026-12-06)
 
 - The first release. Tycho plays the music in the folders you give it, charts each track as you hear it, and lets the ones you neglect fade.

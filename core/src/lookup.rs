@@ -5,7 +5,7 @@
 //! sites ask for a name that says what's asking, and for no more than about one request a second.
 
 use std::{
-    sync::Mutex,
+    sync::{Mutex, OnceLock},
     thread,
     time::{Duration, Instant},
 };
@@ -17,7 +17,23 @@ use crate::names;
 
 const SEARCH: &str = "https://musicbrainz.org/ws/2/release-group";
 const ARTISTS: &str = "https://musicbrainz.org/ws/2/artist";
-const AGENT: &str = concat!("Tycho/", env!("CARGO_PKG_VERSION"), " (a music player)");
+
+/// What Tycho calls itself when it asks, which MusicBrainz wants from every program.
+static AGENT: OnceLock<String> = OnceLock::new();
+
+fn named(version: &str) -> String {
+    format!("Tycho/{version} (a music player)")
+}
+
+/// Says which version of Tycho is asking. The app calls this once as it starts, with its own
+/// version. Without it, as in the command line, it's this library's.
+pub fn set_version(version: &str) {
+    let _ = AGENT.set(named(version));
+}
+
+fn asking_as() -> &'static str {
+    AGENT.get_or_init(|| named(env!("CARGO_PKG_VERSION")))
+}
 
 /// Where an album can be looked up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -163,7 +179,7 @@ pub(crate) fn get(
         wait_turn(site);
         let mut request = agent
             .get(url)
-            .header("User-Agent", AGENT)
+            .header("User-Agent", asking_as())
             .header("Accept", "application/json")
             .query_pairs(query.iter().copied());
         if let Some(token) = token {
@@ -306,6 +322,11 @@ fn spelled(body: &str, name: &str) -> Result<Option<Known>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn it_says_which_version_is_asking() {
+        assert_eq!(super::named("0.1.1"), "Tycho/0.1.1 (a music player)");
+    }
+
     use super::*;
 
     const ANSWER: &str = r#"{"release-groups": [

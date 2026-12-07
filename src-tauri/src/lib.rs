@@ -98,6 +98,8 @@ impl Default for Settings {
 }
 
 pub fn run() {
+    // The app's version, which is the release's, and not the library's.
+    tycho_core::lookup::set_version(env!("CARGO_PKG_VERSION"));
     // A folder of its own for a test copy, which can then run next to the real one.
     let test_folder = std::env::var_os("TYCHO_DATA_DIR").map(PathBuf::from);
     let mut builder = tauri::Builder::default();
