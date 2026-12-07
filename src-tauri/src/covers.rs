@@ -1,4 +1,5 @@
 //! Gives the window its covers, as `http://cover.localhost/small/<album>` and `/large/<song>`.
+//! On macOS the same paths are under `cover://localhost/`.
 
 use std::{
     path::Path,
