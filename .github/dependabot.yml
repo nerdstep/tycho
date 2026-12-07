@@ -1,0 +1,37 @@
+# One pull request per ecosystem per month for minor and patch updates. Major updates come
+# one per pull request, since they're the ones that need reading.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        update-types: [minor, patch]
+
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: monthly
+    ignore:
+      # Tauri and the rest are still on the older ones. Moving alone would only build two
+      # copies. Remove this when Tauri has moved.
+      - dependency-name: windows-sys
+      - dependency-name: windows-registry
+    groups:
+      cargo:
+        update-types: [minor, patch]
+
+  - package-ecosystem: bun
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      # oxlint runs its type-aware rules through tsrs, so a new rule needs both. Listed first,
+      # because a dependency joins the first group it matches, and without update-types,
+      # because tsrs is a beta.
+      lint:
+        patterns: [oxlint, tsrs]
+      bun:
+        update-types: [minor, patch]
