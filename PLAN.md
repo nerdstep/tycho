@@ -1,10 +1,12 @@
 # Tycho
 
-A small Windows music player for rediscovering a collection you already own. Every track starts as an uncharted star. Playing it charts it, and stars you neglect slowly fade.
+A small music player for Windows and macOS, for rediscovering a collection you already own. Every track starts as an uncharted star. Playing it charts it, and stars you neglect slowly fade.
 
 Named after Tycho Station in *The Expanse*, and Tycho Brahe, the astronomer who cataloged about a thousand stars by eye.
 
 Status: 4 December 2026. Tycho is a desktop app with a window, a tray icon and media keys. It offers one forgotten album a day, has a panel on the desktop that docks to ROCI's overlay, and shows the whole library as a star field. This replaces `tycho-plan.html`, which described a YouTube Music client.
+
+Since 6 December 2026 it's built for macOS as well, without the panel or the media keys for now. Nobody has run the macOS build yet: CI only compiles it and runs its tests.
 
 [GLOSSARY.md](GLOSSARY.md) has the words used here, in the code and on screen.
 
@@ -149,16 +151,17 @@ skips  (id, gap, decided_at)  -- a gap that was left as it is, by what it was ab
 
 ## Design
 
-A Rust library (`core/`), a Tauri 2 app (`src-tauri/`) and a React UI (`ui/`), as in ROCI. `cli/` is a command line for trying out the core. The Tauri app gets the tray icon with "Open Tycho" and "Quit Tycho" around its own items, the opening of the window, staying in the tray once it's closed, and the saving of `settings.json` from [Medina](https://github.com/nerdstep/medina)'s crate, at the tag named in `src-tauri/Cargo.toml`. How the window is built and what the tray's items do stay Tycho's.
+A Rust library (`core/`), a Tauri 2 app (`src-tauri/`) and a React UI (`ui/`), as in ROCI. `cli/` is a command line for trying out the core. The Tauri app gets the tray icon with "Open Tycho" and "Quit Tycho" around its own items, the opening of the window, staying in the tray once it's closed, and the saving of `settings.json` from [Medina](https://github.com/nerdstep/medina)'s crate, at the tag named in `src-tauri/Cargo.toml`. How the window is built and what the tray's items do stay Tycho's. CI runs Medina's checks on Windows and macOS (`.github/workflows/ci.yml`).
 
-- **Playback:** Symphonia decodes MP3, AAC, FLAC and Ogg Vorbis, and cpal plays it. Windows converts the sample rate and channels. Tracks with the same sample rate follow each other without a gap.
+- **Playback:** Symphonia decodes MP3, AAC, FLAC and Ogg Vorbis, and cpal plays it. Windows converts the sample rate and channels. Whether macOS does the same for it is untried. Tracks with the same sample rate follow each other without a gap.
 - **The deck** (`core/src/deck.rs`) ties the player, what's up next and the history together. The window, the tray, the media keys and the panel are only views of it.
 - **Covers:** from the first songs of an album, or a picture in its folder. Small ones are kept in the data folder. Those of playing songs are made each time.
-- **Unreadable files:** after someone asks for a scan, the window lists them with the reason and a way to show each in Explorer. Deleting is up to them, and Tycho looks again when they come back.
+- **Unreadable files:** after someone asks for a scan, the window lists them with the reason and a way to show each in Explorer or Finder. Deleting is up to them, and Tycho looks again when they come back.
 - **Damaged files:** they play as far as they go. Where seeking fails, the file is decoded up to that point instead. Of the 5,161 playable files, 7 end well before their tags say.
-- **Window:** where music is found and played. It's created when opened and destroyed when closed, and playback carries on from the tray. The library is shown as albums or as the star field.
-- **Panel:** a small native window on the desktop. It's drawn directly, not a web page.
-- **Windows:** media keys and the system media controls. They need a window, and Tycho's own comes and goes, so there's a second one that's never shown.
+- **Window:** where music is found and played. It's created when opened and destroyed when closed, and playback carries on from the tray. On macOS, clicking the Dock icon opens it again. The library is shown as albums or as the star field.
+- **Panel:** a small native window on the desktop. It's drawn directly, not a web page. Windows only, for now.
+- **Media keys** and the system media controls, on Windows only for now. They need a window, and Tycho's own comes and goes, so there's a second one that's never shown.
+- **Windows and macOS:** what only Windows has is behind `#[cfg(windows)]`, on the smallest thing that differs. The panel's corner is saved on both, so `Corner` is in `core/src/panel/mod.rs` and the Win32 code in `win32.rs` and `paint.rs` beside it.
 
 ### The window
 
@@ -212,7 +215,7 @@ A button next to the zoom buttons, or T, leans the chart back into a galaxy. The
 
 ### The panel
 
-A small player on the desktop, behind all windows. It's off at first, and the tray menu turns it on.
+A small player on the desktop, behind all windows. It's off at first, and the tray menu turns it on. It's only on Windows for now: on macOS the tray has no items for it, and its hotkey isn't registered.
 
 - **Docked to ROCI:** it finds ROCI's overlay by its window class, `ROCI overlay`, takes its width, and goes above it, or below it at the top of the screen. It looks every 2 seconds, so it follows. Without ROCI, it stays in the corner it was last in.
 - **Order:** ROCI's overlay keeps putting itself right above the desktop. Tycho's goes right above that, or the two would trade places forever.
