@@ -9,7 +9,7 @@
 use std::path::Path;
 
 use medina::updates::{self, Info, Updates};
-use tauri::{AppHandle, Emitter, Manager, State, async_runtime};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_window_state::AppHandleExt;
 
 use crate::{Tycho, WINDOW_STATE, desktop};
@@ -50,9 +50,12 @@ pub fn set_auto_updates(updates: State<Updates>, on: bool) -> Result<(), String>
 }
 
 /// Checks now. Returns the version that's ready to install.
-#[tauri::command(async)]
-pub fn check_for_updates(app: AppHandle) -> Result<Option<String>, String> {
-    async_runtime::block_on(updates::check(&app)).map_err(|e| format!("{e:#}"))
+///
+/// An `async fn`, which waits for the check. A plain one would have to block on it, and that
+/// panics on the thread a command runs on, so the window would wait forever for an answer.
+#[tauri::command]
+pub async fn check_for_updates(app: AppHandle) -> Result<Option<String>, String> {
+    updates::check(&app).await.map_err(|e| format!("{e:#}"))
 }
 
 /// Installs the downloaded update and comes back with the window open.
