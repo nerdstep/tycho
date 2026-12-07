@@ -27,7 +27,7 @@ tycho-core = { path = "../core" }
 
 # The media keys, and opening a web page on Windows.
 [target.'cfg(windows)'.dependencies.windows]
-version = "0.62"
+version = "0.101"
 features = [
     "Foundation",
     "Media",
