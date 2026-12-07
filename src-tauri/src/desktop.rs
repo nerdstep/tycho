@@ -1,19 +1,26 @@
 //! The tray icon, and the window it opens.
 
-use std::{os::windows::process::CommandExt, path::Path, process::Command};
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+use std::{path::Path, process::Command};
 
 use anyhow::{Context, Result, ensure};
 use medina::desktop;
 pub use medina::desktop::MAIN_WINDOW;
 use tauri::{
     AppHandle, Manager, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
-    menu::{CheckMenuItem, IsMenuItem, MenuItem, PredefinedMenuItem},
+    menu::{IsMenuItem, MenuItem, PredefinedMenuItem},
     window::Color,
 };
 
+#[cfg(windows)]
+use tauri::menu::CheckMenuItem;
+#[cfg(windows)]
 use tycho_core::panel::HOTKEY;
 
-use crate::{Tycho, library, panel, player};
+#[cfg(windows)]
+use crate::panel;
+use crate::{Tycho, library, player};
 
 /// The theme's `--background` in light and in dark, so nothing flashes while the page loads.
 const LIGHT: Color = Color(0xf5, 0xf6, 0xfa, 0xff);
@@ -55,7 +62,10 @@ fn build(app: &AppHandle) -> tauri::Result<WebviewWindow> {
 pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     let item = |id, text| MenuItem::with_id(app, id, text, true, None::<&str>);
     let separator = || PredefinedMenuItem::separator(app);
+    // Only Windows has the panel so far.
+    #[cfg(windows)]
     let has_panel = app.state::<Tycho>().panel.is_on();
+    #[cfg(windows)]
     let panel = CheckMenuItem::with_id(
         app,
         "panel",
@@ -64,20 +74,39 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
         has_panel,
         None::<&str>,
     )?;
+    #[cfg(windows)]
     let forward =
         MenuItem::with_id(app, "forward", "Bring the panel forward", has_panel, Some(HOTKEY))?;
     let (pause, skip, shuffle) =
         (item("pause", "Play or pause")?, item("skip", "Next")?, item("shuffle", "Shuffle")?);
-    let separators = [separator()?, separator()?, separator()?];
+    let separators = [
+        separator()?,
+        separator()?,
+        #[cfg(windows)]
+        separator()?,
+    ];
     // Between "Open Tycho" and "Quit Tycho", which every app's tray menu has.
-    let between: [&dyn IsMenuItem<tauri::Wry>; 8] =
-        [&separators[0], &pause, &skip, &shuffle, &separators[1], &panel, &forward, &separators[2]];
+    let between: &[&dyn IsMenuItem<tauri::Wry>] = &[
+        &separators[0],
+        &pause,
+        &skip,
+        &shuffle,
+        &separators[1],
+        #[cfg(windows)]
+        &panel,
+        #[cfg(windows)]
+        &forward,
+        #[cfg(windows)]
+        &separators[2],
+    ];
+    #[cfg(windows)]
     let (panel, forward) = (panel.clone(), forward.clone());
-    desktop::setup_tray(app, "Tycho", &between, show_main, move |app, item| match item {
+    desktop::setup_tray(app, "Tycho", between, show_main, move |app, item| match item {
         "pause" => in_background(app, |tycho| tycho.deck.play_pause()),
         "skip" => in_background(app, |tycho| tycho.deck.skip()),
         "shuffle" => in_background(app, player::start_shuffle),
         // The click has already changed the check mark.
+        #[cfg(windows)]
         "panel" => {
             if let Err(e) = panel::set(app, panel.is_checked().unwrap_or(false)) {
                 eprintln!("showing the panel failed: {e:#}");
@@ -88,6 +117,7 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
             let _ = forward.set_enabled(is_on);
             tycho.save_settings();
         }
+        #[cfg(windows)]
         "forward" => app.state::<Tycho>().panel.come_forward(),
         _ => {}
     })?;
@@ -102,17 +132,38 @@ fn in_background(app: &AppHandle, act: impl FnOnce(&Tycho) + Send + 'static) {
     });
 }
 
-/// Opens the file's folder in Explorer, with the file selected.
+/// Opens the file's folder in Explorer or Finder, with the file selected.
 pub fn show_file(path: &Path) -> Result<()> {
     ensure!(path.exists(), "{} isn’t there anymore.", path.display());
+    reveal(path)
+}
+
+#[cfg(windows)]
+fn reveal(path: &Path) -> Result<()> {
     // Explorer has its own idea of quotes. A path can't have any.
     let select = format!("/select,\"{}\"", path.display());
     Command::new("explorer.exe").raw_arg(select).spawn().context("opening Explorer failed")?;
     Ok(())
 }
 
+/// `open` hands the file to Finder and quits. Waiting for it means no zombie is left behind.
+#[cfg(target_os = "macos")]
+fn reveal(path: &Path) -> Result<()> {
+    let status = Command::new("open").arg("-R").arg(path).status();
+    ensure!(status.context("opening Finder failed")?.success(), "Finder couldn’t show it.");
+    Ok(())
+}
+
 /// Opens a web page in the browser. Only Tycho's own: nothing from a page or a tag.
 pub fn open_web(url: &str) -> Result<()> {
+    ensure!(url.starts_with("https://") && !url.contains(['"', ' ']), "That isn’t a web page.");
+    ensure!(browse(url), "Opening the browser didn’t work.");
+    Ok(())
+}
+
+/// Whether the browser opened it.
+#[cfg(windows)]
+fn browse(url: &str) -> bool {
     use windows::{
         Win32::{
             System::Com::{
@@ -122,12 +173,11 @@ pub fn open_web(url: &str) -> Result<()> {
         },
         core::{HSTRING, PCWSTR, w},
     };
-    ensure!(url.starts_with("https://") && !url.contains(['"', ' ']), "That isn’t a web page.");
     let url = HSTRING::from(url);
     // Explorer opens a folder instead of a web address with a query, so Windows itself is asked,
     // which opens it in the browser someone chose. That needs COM on the thread that asks, which
     // a thread of Tauri's may not have, or have the other kind of.
-    let opened = std::thread::spawn(move || {
+    std::thread::spawn(move || {
         // SAFETY: COM is set up and taken down on this thread only, and the strings outlive the
         // call, which needs no window.
         unsafe {
@@ -148,9 +198,13 @@ pub fn open_web(url: &str) -> Result<()> {
         }
     })
     .join()
-    .unwrap_or(false);
-    ensure!(opened, "Opening the browser didn’t work.");
-    Ok(())
+    .unwrap_or(false)
+}
+
+/// `open` hands it to the browser someone chose, as an argument and not through a shell.
+#[cfg(target_os = "macos")]
+fn browse(url: &str) -> bool {
+    Command::new("open").arg(url).status().is_ok_and(|status| status.success())
 }
 
 /// Text to go in a web address, with everything but letters, digits and "-._~" written as bytes.

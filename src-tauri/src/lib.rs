@@ -1,7 +1,9 @@
 mod covers;
 mod desktop;
 mod library;
+#[cfg(windows)]
 mod media;
+#[cfg(windows)]
 mod panel;
 mod player;
 mod signal;
@@ -25,6 +27,7 @@ pub struct Tycho {
     scans: library::Scans,
     deck: Deck,
     signal: signal::Current,
+    #[cfg(windows)]
     panel: panel::DesktopPanel,
     covers: Covers,
     /// Whether someone said yes to looking things up online, and what was found.
@@ -37,10 +40,15 @@ impl Tycho {
     }
 
     fn save_settings(&self) {
+        #[cfg(windows)]
+        let (panel, corner) = (self.panel.is_on(), self.panel.corner());
+        // No panel here yet, so what was saved stays.
+        #[cfg(not(windows))]
+        let Settings { panel, corner, .. } = store::load(&self.folder.join(SETTINGS));
         let settings = Settings {
             volume: self.deck.state().volume,
-            panel: self.panel.is_on(),
-            corner: self.panel.corner(),
+            panel,
+            corner,
             lookups: self.lookups.allowed(),
             discogs: self.lookups.discogs(),
         };
@@ -153,10 +161,12 @@ pub fn run() {
                 library: RwLock::new(library),
                 scans: Default::default(),
                 signal: Default::default(),
+                #[cfg(windows)]
                 panel: panel::DesktopPanel::new(settings.corner),
                 lookups: tidy::Lookups::new(settings.lookups, settings.discogs),
                 deck,
             });
+            #[cfg(windows)]
             if settings.panel
                 && let Err(e) = panel::set(app.handle(), true)
             {
@@ -164,11 +174,13 @@ pub fn run() {
             }
             desktop::setup_tray(app.handle())?;
             // There's music without it, too.
+            #[cfg(windows)]
             match media::MediaKeys::new(app.handle()) {
                 Ok(keys) => drop(app.manage(keys)),
                 Err(e) => eprintln!("media keys won't work: {e:#}"),
             }
             library::back_up(app.handle());
+            #[cfg(windows)]
             signal::watch(app.handle());
             desktop::show_main(app.handle());
             Ok(())
@@ -186,6 +198,7 @@ pub fn run() {
                 RunEvent::Exit => {
                     let tycho = app.state::<Tycho>();
                     tycho.save_settings();
+                    #[cfg(windows)]
                     tycho.panel.turn_off();
                     tycho.deck.shut_down();
                 }

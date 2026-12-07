@@ -30,7 +30,7 @@ unicode-normalization = "0.1"
 ureq = "3"
 
 # Only the panel needs Windows itself.
-[dependencies.windows-sys]
+[target.'cfg(windows)'.dependencies.windows-sys]
 version = "0.61"
 features = [
     "Win32_Foundation",
