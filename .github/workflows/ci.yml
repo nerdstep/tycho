@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  # For a release workflow, to run these checks on the tagged commit before building it.
+  workflow_call:
+
+# A newer push to the same branch or PR replaces a run still in progress. The workflow's name is
+# in the group so that these checks, called from a release workflow, don't replace a push's.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: CI
+    # The checks all the apps share: the UI's, then the Rust ones on Windows and macOS. The Cargo
+    # workspace is at the root, which is the default.
+    uses: nerdstep/medina/.github/workflows/ci.yml@v0.8.0
+    with:
+      rust-matrix: >-
+        [
+          {"os": "windows-latest"},
+          {"os": "macos-latest"}
+        ]

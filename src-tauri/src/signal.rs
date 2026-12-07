@@ -1,17 +1,19 @@
 //! The daily signal, as the window shows it.
 
-use std::{
-    sync::{Mutex, MutexGuard, PoisonError},
-    time::Duration,
-};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+#[cfg(windows)]
+use std::time::Duration;
 
 use anyhow::{Result, ensure};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 use tycho_core::signal::{self, Answer, Signal};
 
-use crate::{Tycho, panel};
+use crate::Tycho;
+#[cfg(windows)]
+use crate::panel;
 
+#[cfg(windows)]
 const LOOK_EVERY: Duration = Duration::from_secs(10 * 60);
 
 /// The one that's on offer, as of the last time someone looked.
@@ -45,6 +47,7 @@ fn look(tycho: &Tycho) -> Result<Option<Signal>> {
 }
 
 /// The same for the panel. Tells the window as well if that's another one than before.
+#[cfg(windows)]
 pub fn today(app: &AppHandle, tycho: &Tycho) -> Option<Signal> {
     let before = current(tycho);
     let today = look(tycho).unwrap_or_else(|e| {
@@ -58,11 +61,13 @@ pub fn today(app: &AppHandle, tycho: &Tycho) -> Option<Signal> {
 }
 
 /// As of the last time someone looked.
+#[cfg(windows)]
 pub fn current(tycho: &Tycho) -> Option<Signal> {
     tycho.signal.lock().clone()
 }
 
 /// The panel is always there, so it has to notice when a new day starts.
+#[cfg(windows)]
 pub fn watch(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
@@ -93,6 +98,7 @@ pub fn swap(app: &AppHandle, tycho: &Tycho) -> Result<()> {
         view(&current)
     };
     let _ = app.emit("signal", next);
+    #[cfg(windows)]
     panel::update(app);
     Ok(())
 }
@@ -111,6 +117,7 @@ fn answer(app: &AppHandle, tycho: &Tycho, answer: Answer) -> Result<()> {
         *current = None;
     }
     let _ = app.emit("signal", None::<SignalView>);
+    #[cfg(windows)]
     panel::update(app);
     Ok(())
 }
