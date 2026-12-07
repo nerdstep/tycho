@@ -192,6 +192,9 @@ pub fn run() {
             // and the app stays in the tray. Quitting from there comes with an exit code.
             medina::desktop::stay_in_tray(&event);
             match event {
+                // macOS: clicking the Dock icon while the window is closed.
+                #[cfg(target_os = "macos")]
+                RunEvent::Reopen { .. } => desktop::show_main(app),
                 RunEvent::WindowEvent { event: WindowEvent::Destroyed, .. } => {
                     app.state::<Tycho>().save_settings();
                 }
