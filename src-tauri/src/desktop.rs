@@ -66,17 +66,11 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     #[cfg(windows)]
     let has_panel = app.state::<Tycho>().panel.is_on();
     #[cfg(windows)]
-    let panel = CheckMenuItem::with_id(
-        app,
-        "panel",
-        "Panel on the desktop",
-        true,
-        has_panel,
-        None::<&str>,
-    )?;
+    let panel =
+        CheckMenuItem::with_id(app, "panel", "Desktop widget", true, has_panel, None::<&str>)?;
     #[cfg(windows)]
     let forward =
-        MenuItem::with_id(app, "forward", "Bring the panel forward", has_panel, Some(HOTKEY))?;
+        MenuItem::with_id(app, "forward", "Bring the widget forward", has_panel, Some(HOTKEY))?;
     let (pause, skip, shuffle) =
         (item("pause", "Play or pause")?, item("skip", "Next")?, item("shuffle", "Shuffle")?);
     let separators = [
