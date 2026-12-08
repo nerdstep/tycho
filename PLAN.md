@@ -225,7 +225,7 @@ Tycho updates itself from its GitHub releases, through Medina's `updates`. It ch
 
 ### The panel
 
-A small player on the desktop, behind all windows. It's off at first, and the tray menu turns it on. It's only on Windows for now: on macOS the tray has no items for it, and its hotkey isn't registered.
+A small player on the desktop, behind all windows. It's off at first, and **Desktop widget** in the tray menu turns it on. It's only on Windows for now: on macOS the tray has no items for it, and its hotkey isn't registered.
 
 - **Docked to ROCI:** it finds ROCI's overlay by its window class, `ROCI overlay`, takes its width, and goes above it, or below it at the top of the screen. It looks every 2 seconds, so it follows. Without ROCI, it stays in the corner it was last in.
 - **Order:** ROCI's overlay keeps putting itself right above the desktop. Tycho's goes right above that, or the two would trade places forever.
