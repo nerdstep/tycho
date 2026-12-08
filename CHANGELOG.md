@@ -4,6 +4,8 @@ Changes that people using Tycho will notice. Add a line under **Unreleased** as 
 
 ## Unreleased
 
+- Playing a song that isn't charted yet takes much less of the computer's power. As its cover brightened, Tycho redrew the whole window as fast as the screen could show it, which took about a sixth of a processor core. Now it takes almost nothing.
+
 ## 0.1.1 (2026-12-07)
 
 - **Check for updates** in Settings now answers. It stayed on "Checking…" until the menu was closed.
