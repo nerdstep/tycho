@@ -1,5 +1,5 @@
-//! The beat and the spectrum of what's playing, handed to the star field just before they're
-//! heard, while it shows.
+//! The spectrum of what's playing, handed to the star field just before it's heard, while it
+//! shows.
 
 use std::{
     sync::{
@@ -29,26 +29,11 @@ pub struct Beats {
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
-struct BeatView {
-    /// How long until it's heard.
-    in_ms: u32,
-    /// From 0 to 1.
-    strength: f32,
-}
-
-#[derive(Serialize, Clone)]
-#[serde(rename_all = "camelCase")]
 struct LevelsView {
+    /// How long until it's heard.
     in_ms: u32,
     /// From the lowest notes to the highest, each from 0 to 255.
     bands: Vec<u8>,
-}
-
-/// What's about to be heard.
-#[derive(Serialize, Clone)]
-struct SoundView {
-    beats: Vec<BeatView>,
-    levels: Vec<LevelsView>,
 }
 
 /// The star field shows, with something playing, or not anymore.
@@ -69,8 +54,8 @@ pub fn set_pulse(app: AppHandle, tycho: State<'_, Tycho>, on: bool) {
     }
 }
 
-/// Hands over the beats and the spectrum as they come due, and sleeps while they're not wanted,
-/// or once the window is closed without saying so.
+/// Hands over the spectrum as it comes due, and sleeps while it's not wanted, or once the window
+/// is closed without saying so.
 fn hand_over(app: &AppHandle) {
     loop {
         let tycho = app.state::<Tycho>();
@@ -81,20 +66,16 @@ fn hand_over(app: &AppHandle) {
             thread::park();
             continue;
         }
-        let (beats, levels) = pulse.due(AHEAD);
-        if !beats.is_empty() || !levels.is_empty() {
-            let in_ms = |after: Duration| u32::try_from(after.as_millis()).unwrap_or(u32::MAX);
-            let sound = SoundView {
-                beats: beats
-                    .iter()
-                    .map(|due| BeatView { in_ms: in_ms(due.after), strength: due.strength })
-                    .collect(),
-                levels: levels
-                    .iter()
-                    .map(|due| LevelsView { in_ms: in_ms(due.after), bands: due.bands.to_vec() })
-                    .collect(),
-            };
-            let _ = app.emit_to(MAIN_WINDOW, "sound", sound);
+        let levels: Vec<_> = pulse
+            .due(AHEAD)
+            .iter()
+            .map(|due| LevelsView {
+                in_ms: u32::try_from(due.after.as_millis()).unwrap_or(u32::MAX),
+                bands: due.bands.to_vec(),
+            })
+            .collect();
+        if !levels.is_empty() {
+            let _ = app.emit_to(MAIN_WINDOW, "sound", levels);
         }
         thread::sleep(EVERY);
     }

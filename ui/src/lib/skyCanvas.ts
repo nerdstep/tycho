@@ -1,4 +1,4 @@
-import type { Sound } from '@/api'
+import type { Levels } from '@/api'
 
 import {
   MOST_TILT,
@@ -45,15 +45,11 @@ const DRIFT = 0.00004
 const SLOW_MS = 50
 const HOME: View = { zoom: 1, x: 0, y: 0, tilt: 0, turn: 0 }
 
-/** How long a beat takes to settle, and a strong one's ripple to go out. */
-const BEAT_MS = 180
-const RIPPLE_MS = 650
-/** While only the beat and the spectrum move, 30 times a second. Each beat starts on time, from
- * its own timer. */
-const BEAT_FRAME_MS = 33
-/** A beat at least this strong sends out a ripple. */
-const STRONG = 0.7
-/** What's drawn shows about a frame later, so a beat is drawn that much early. */
+/** While only the spectrum moves, 30 times a second. */
+const SOUND_FRAME_MS = 33
+/** The bands of the spectrum the playing star swells with: up to about 100 Hz. */
+const BASS_BANDS = 6
+/** What's drawn shows about a frame later, so the spectrum is drawn that much early. */
 const SHOWN_AFTER_MS = 16
 /** A band of the spectrum rises at once, and falls back over about this long. */
 const FALL_MS = 110
@@ -105,8 +101,6 @@ export class SkyCanvas {
   /** Where each star is on screen, as x and y. */
   private places = new Float32Array(0)
   private flares: { star: number; at: number }[] = []
-  /** Beats of what's playing, and when they're heard, by the clock of `draw`. */
-  private beats: { at: number; strength: number }[] = []
   /** The spectrum of what's playing, as it comes, and as it shows: rising and falling, and the
    * top of each band lately, and when that was. */
   private sounds: { at: number; bands: number[] }[] = []
@@ -363,17 +357,14 @@ export class SkyCanvas {
     }
   }
 
-  /** The beats and spectrum of what's playing, about to be heard. */
-  hear({ beats, levels }: Sound) {
+  /** The spectrum of what's playing, about to be heard. */
+  hear(levels: Levels[]) {
     const now = performance.now()
-    const when = (inMs: number) => now + Math.max(0, inMs - SHOWN_AFTER_MS)
-    for (const { strength, inMs } of beats) {
-      const at = when(inMs)
-      this.beats.push({ at, strength })
-      window.setTimeout(this.kick, at - now)
+    for (const { bands, inMs } of levels) {
+      this.sounds.push({ at: now + Math.max(0, inMs - SHOWN_AFTER_MS), bands })
     }
-    for (const { bands, inMs } of levels) this.sounds.push({ at: when(inMs), bands })
-    if (levels.length > 0) this.kick()
+    // Drawn already, unless nothing was moving.
+    if (!this.timer && !this.frame) this.kick()
   }
 
   /** Brings the spectrum up to `now`, and says how much of it shows. */
@@ -488,18 +479,10 @@ export class SkyCanvas {
       this.dirty = false
     }
     this.flares = this.flares.filter((flare) => now - flare.at < FLARE_MS)
-    // The beat: the latest one heard, settling, and the strong ones' ripples.
-    this.beats = this.beats.filter((b) => now - b.at < RIPPLE_MS)
-    const heard = this.beats.filter((b) => b.at <= now)
-    const beat = heard.reduce(
-      (most, b) => Math.max(most, b.strength * Math.exp(-(now - b.at) / BEAT_MS)),
-      0,
-    )
-    const ripples = heard
-      .filter((b) => b.strength >= STRONG)
-      .map((b) => ({ age: (now - b.at) / RIPPLE_MS, strength: b.strength }))
     const sounding = playing !== null && this.listen(now) > 0.005
     const spectrum = sounding ? { levels: this.levels, peaks: this.peaks } : null
+    // The playing star swells with the bass, as the top of the spectrum does, more on a hit.
+    const bass = sounding ? Math.max(...this.levels.subarray(0, BASS_BANDS)) ** 2.5 : 0
     const ctx = context(over)
     const ring = sonar?.radius ?? null
     const marks = {
@@ -508,17 +491,15 @@ export class SkyCanvas {
       reveal,
       afterglow,
       ring,
-      beat,
-      ripples,
+      bass,
       spectrum,
     }
     if (ctx) paintOver(ctx, f, scene, marks, now)
 
-    const beating = playing !== null && (beat > 0.04 || ripples.length > 0 || sounding)
     if (isMoving || reveal < 1 || afterglow > 0 || this.flares.length > 0 || sonar) {
       this.kick()
-    } else if (beating || drifting) {
-      this.timer = window.setTimeout(this.kick, beating ? BEAT_FRAME_MS : DRIFT_MS)
+    } else if (sounding || drifting) {
+      this.timer = window.setTimeout(this.kick, sounding ? SOUND_FRAME_MS : DRIFT_MS)
     } else if ((playing !== null || signal !== null) && !calm()) {
       this.timer = window.setTimeout(this.kick, SLOW_MS)
     } else if (g.tilt > 0.3 && !calm()) {

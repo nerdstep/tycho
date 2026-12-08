@@ -4,8 +4,9 @@ Changes that people using Tycho will notice. Add a line under **Unreleased** as 
 
 ## Unreleased
 
-- **The star field moves with the music.** While something plays, a ring of bars inside the rim shows the music from its lowest notes, at the top, to its highest, at the bottom. The playing star swells on each beat, and strong beats send a ripple out across the stars around it. It's off when your computer asks for less motion.
+- **The star field moves with the music.** While something plays, a ring of bars inside the rim shows the music from its lowest notes, at the top, to its highest, at the bottom. The playing star swells with the bass. It's off when your computer asks for less motion.
 - Playing a song that isn't charted yet takes much less of the computer's power. As its cover brightened, Tycho redrew the whole window as fast as the screen could show it, which took about a sixth of a processor core. Now it takes almost nothing.
+- **Albums** and **Star field** can be switched while an album is open. Each remembers the album it had open, and the one that's showing takes you back from the album to the grid or the star field.
 
 ## 0.1.1 (2026-12-07)
 

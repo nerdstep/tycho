@@ -82,7 +82,7 @@ The star field leaned back into a spiral galaxy. Regions wind into arms, and sta
 _Avoid_: 3D view, tilt
 
 **Pulse**:
-The star field moving with the music while it plays: the playing star swelling with the beat, with a ripple going out on strong beats, and the spectrum round the rim.
+The star field moving with the music while it plays: the spectrum round the rim, and the playing star swelling with the bass.
 _Avoid_: Visualizer
 
 **Sonar**:

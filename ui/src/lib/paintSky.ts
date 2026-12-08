@@ -656,10 +656,8 @@ export interface Marks {
   afterglow?: number
   /** How far out the sonar is, while music is looked for. */
   ring?: number | null
-  /** The beat of what's playing, from 1 as it's heard down to 0. */
-  beat?: number
-  /** Strong beats going out from the playing star: how far, from 0 to 1, and how strong. */
-  ripples?: { age: number; strength: number }[]
+  /** How loud the bass of what's playing is, from 0 to 1. */
+  bass?: number
   /** How loud each band of what's playing is, from the lowest notes to the highest, and the top
    * of each lately, from 0 to 1. */
   spectrum?: { levels: Float32Array; peaks: Float32Array } | null
@@ -910,30 +908,14 @@ export function paintOver(
     label(ctx, placed.album.title, x, at.y + 12, behind)
   }
 
-  // The star that's playing, in the sights. On each beat they swell and settle, its constellation
-  // brightens, and a strong one sends a ripple out across the dust around it.
+  // The star that's playing, in the sights. With the bass they swell, it glows and its
+  // constellation brightens.
   if (marks.playing !== null) {
     const star = chart.stars[marks.playing]
     const at = place(marks.playing)
-    const beat = marks.beat ?? 0
+    const beat = marks.bass ?? 0
     const core = coreOf(f, star, bright(marks.playing)) * at.near
     const r = core + 7 + Math.sin(now / 450) * 1.2 + beat * 4
-    for (const ripple of marks.ripples ?? []) {
-      const out = 1 - (1 - ripple.age) ** 3
-      const reach = r + 6 + out * 90 * Math.max(0.5, at.near)
-      const band = ctx.createRadialGradient(at.x, at.y, reach * 0.82, at.x, at.y, reach)
-      const strength = (1 - ripple.age) ** 2 * ripple.strength
-      band.addColorStop(0, fade(c.data, 0))
-      band.addColorStop(0.75, fade(c.data, 0.07 * strength))
-      band.addColorStop(1, fade(c.data, 0))
-      ctx.globalCompositeOperation = 'lighter'
-      ctx.fillStyle = band
-      ctx.beginPath()
-      ctx.arc(at.x, at.y, reach, 0, 2 * Math.PI)
-      ctx.fill()
-      ctx.globalCompositeOperation = 'source-over'
-      ring(at.x, at.y, reach, fade(c.data, 0.3 * strength), 1)
-    }
     if (beat > 0.01) {
       const size = (core * 10 + 26) * (0.7 + 0.5 * beat)
       ctx.globalCompositeOperation = 'lighter'

@@ -94,18 +94,18 @@ export const StarField = memo(function StarField({
     if (entered > 0) canvas.sweepAgain()
   }, [canvas, entered])
 
-  // The star that's playing pulses with the beat, and the spectrum moves round the rim, while it
-  // shows and motion is welcome. Paused, nothing comes.
-  const beating = playing !== null && !hidden
+  // The spectrum moves round the rim, and the playing star with its bass, while it shows and
+  // motion is welcome. Paused, nothing comes.
+  const pulsing = playing !== null && !hidden
   useEffect(() => {
-    if (!beating || calm()) return undefined
+    if (!pulsing || calm()) return undefined
     void api.setPulse(true)
     const stop = on('sound', (sound) => canvas.hear(sound))
     return () => {
       stop()
       void api.setPulse(false)
     }
-  }, [canvas, beating])
+  }, [canvas, pulsing])
 
   // A sonar for each time someone asks for music to be looked for, but only once. One asked for
   // while there was no star field, as the library was empty, brings in the whole sky.

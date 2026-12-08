@@ -50,6 +50,8 @@ export function App() {
   /** What a small window shows. */
   const [small, setSmall] = useState<'player' | 'library'>('library')
   const [view, setView, entered] = useView()
+  /** The album each view had open when someone switched away from it, to show again on return. */
+  const kept = useRef<Record<View, number | null>>({ albums: null, stars: null })
   /** Counts the times someone asked for a scan, which the star field answers with a sonar. */
   const [sonar, setSonar] = useState(0)
   const search = useRef<HTMLInputElement>(null)
@@ -62,6 +64,17 @@ export function App() {
     setOpened(album)
     setSmall('library')
   }, [])
+  /** Switches to a view, as it was left. The one that's showing goes back from its album. */
+  const switchTo = (next: View) => {
+    if (next === view) {
+      setOpened(null)
+      return
+    }
+    kept.current[view] = opened
+    setOpened(kept.current[next])
+    kept.current[next] = null
+    setView(next)
+  }
   const find = (text: string) => {
     setOpened(null)
     setQuery(text)
@@ -131,9 +144,9 @@ export function App() {
                 </label>
                 <Views
                   value={view}
-                  onChange={setView}
+                  onChange={switchTo}
                   // Something else is shown in place of the library, with its own way back.
-                  disabled={tidying || album !== undefined || matches !== null}
+                  disabled={tidying || matches !== null}
                 />
                 <Button className="h-10 px-3.5" onClick={() => run(api.shuffle)}>
                   <Shuffle className="size-4.5" />
@@ -329,7 +342,7 @@ function Views({
 }: {
   value: View
   onChange: (view: View) => void
-  /** While something else is shown in place of the library: Tidy up, an album or a search. */
+  /** While something else is shown in place of the library: Tidy up or a search. */
   disabled: boolean
 }) {
   return (
