@@ -151,5 +151,5 @@ The part of the window with the current song, its controls and what's up next. I
 _Avoid_: Now playing, sidebar
 
 **Panel**:
-A small view of the player on the desktop, behind all windows, docked to ROCI's overlay if that's there.
-_Avoid_: Overlay (that's ROCI's), widget, mini player
+A small view of the player on the desktop, behind all windows, docked to ROCI's overlay if that's there. The README calls it the desktop widget, the word people know. The code and the tray menu say panel.
+_Avoid_: Overlay (that's ROCI's), mini player
