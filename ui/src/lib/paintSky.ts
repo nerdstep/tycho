@@ -656,7 +656,7 @@ export interface Marks {
   afterglow?: number
   /** How far out the sonar is, while music is looked for. */
   ring?: number | null
-  /** How loud the bass of what's playing is, from 0 to 1. */
+  /** How hard the low end of what's playing just hit, from 0 to 1, settling while it's held. */
   bass?: number
   /** How loud each band of what's playing is, from the lowest notes to the highest, and the top
    * of each lately, from 0 to 1. */
@@ -908,32 +908,32 @@ export function paintOver(
     label(ctx, placed.album.title, x, at.y + 12, behind)
   }
 
-  // The star that's playing, in the sights. With the bass they swell, it glows and its
-  // constellation brightens.
+  // The star that's playing, in the sights. When the kick or snare hits they swell, it glows and
+  // its constellation brightens, and they settle while a note is held.
   if (marks.playing !== null) {
     const star = chart.stars[marks.playing]
     const at = place(marks.playing)
     const beat = marks.bass ?? 0
     const core = coreOf(f, star, bright(marks.playing)) * at.near
-    const r = core + 7 + Math.sin(now / 450) * 1.2 + beat * 4
+    const r = core + 7 + Math.sin(now / 450) * 1.2 + beat * 7
     if (beat > 0.01) {
-      const size = (core * 10 + 26) * (0.7 + 0.5 * beat)
+      const size = (core * 10 + 26) * (0.7 + 0.9 * beat)
       ctx.globalCompositeOperation = 'lighter'
-      ctx.globalAlpha = beat * 0.7
+      ctx.globalAlpha = Math.min(1, beat * 0.9)
       ctx.drawImage(glow(c), at.x - size / 2, at.y - size / 2, size, size)
       ctx.globalAlpha = 1
       ctx.globalCompositeOperation = 'source-over'
     }
-    lines(star.album, fade(c.data, 0.55 + 0.4 * beat), 1 + beat * 0.6)
-    ring(at.x, at.y, r, c.data, 1.3 + beat)
+    lines(star.album, fade(c.data, 0.55 + 0.45 * beat), 1 + beat)
+    ring(at.x, at.y, r, c.data, 1.3 + 1.5 * beat)
     const turn = now / 2400
     ctx.beginPath()
     for (let k = 0; k < 4; k++) {
       const angle = turn + (k * Math.PI) / 2
       ctx.moveTo(at.x + Math.cos(angle) * (r + 3), at.y + Math.sin(angle) * (r + 3))
       ctx.lineTo(
-        at.x + Math.cos(angle) * (r + 8 + beat * 3),
-        at.y + Math.sin(angle) * (r + 8 + beat * 3),
+        at.x + Math.cos(angle) * (r + 8 + beat * 6),
+        at.y + Math.sin(angle) * (r + 8 + beat * 6),
       )
     }
     ctx.stroke()
