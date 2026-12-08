@@ -74,9 +74,10 @@
       opacity: 1;
     }
   }
-  /* It changes once a second then. */
+  /* It brightens a little every second or so. Each step is too small to see, and gliding through
+     the whole second would redraw the window at the display's rate for as long as it plays. */
   .player .cover img {
-    transition: filter 1s linear;
+    transition: filter 0.2s ease-out;
     @variant light {
       transition-property: filter, opacity;
     }
