@@ -4,6 +4,8 @@ Changes that people using Tycho will notice. Add a line under **Unreleased** as 
 
 ## Unreleased
 
+## 0.1.1 (2026-12-07)
+
 - **Check for updates** in Settings now answers. It stayed on "Checking…" until the menu was closed.
 - When you let Tycho look an album up, it tells MusicBrainz and Discogs which version of Tycho is asking. It said 0.0.0.
 - In the tray menu, **Panel on the desktop** is now called **Desktop widget**, and **Bring the panel forward** is **Bring the widget forward**. They do the same things.
