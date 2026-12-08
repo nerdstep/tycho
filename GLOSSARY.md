@@ -81,6 +81,10 @@ _Avoid_: Map, galaxy
 The star field leaned back into a spiral galaxy. Regions wind into arms, and stars heard lately lie in its bright middle, while uncharted and long-faded ones drift out into the haze around it.
 _Avoid_: 3D view, tilt
 
+**Pulse**:
+The playing star swelling with the beat of the music, in the star field, with a ripple going out on strong beats.
+_Avoid_: Visualizer, equalizer
+
 **Sonar**:
 The rings that go out over the star field when someone asks Tycho to look for new music. Music it finds appears as they pass.
 _Avoid_: Scan (that's the reading of the files itself)

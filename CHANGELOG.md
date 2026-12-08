@@ -4,6 +4,8 @@ Changes that people using Tycho will notice. Add a line under **Unreleased** as 
 
 ## Unreleased
 
+- **The star field pulses with the music.** While something plays, its star, sights and constellation swell on each beat, and strong beats send a ripple out across the stars around it. Music without a clear beat pulses gently. It's off when your computer asks for less motion.
+
 ## 0.1.1 (2026-12-07)
 
 - **Check for updates** in Settings now answers. It stayed on "Checking…" until the menu was closed.

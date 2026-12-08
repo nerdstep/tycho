@@ -43,7 +43,18 @@ const DRIFT = 0.00004
 const SLOW_MS = 50
 const HOME: View = { zoom: 1, x: 0, y: 0, tilt: 0, turn: 0 }
 
-const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+/** How long a beat takes to settle, and a strong one's ripple to go out. */
+const BEAT_MS = 180
+const RIPPLE_MS = 650
+/** While only the beat moves, 30 times a second. Each beat starts on time, from its own timer. */
+const BEAT_FRAME_MS = 33
+/** A beat at least this strong sends out a ripple. */
+const STRONG = 0.7
+/** What's drawn shows about a frame later, so a beat is drawn that much early. */
+const SHOWN_AFTER_MS = 16
+
+/** Whether the system asks for less motion. */
+export const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 /** Places in the chart's stars and albums. */
 export interface Pointed {
@@ -84,6 +95,8 @@ export class SkyCanvas {
   /** Where each star is on screen, as x and y. */
   private places = new Float32Array(0)
   private flares: { star: number; at: number }[] = []
+  /** Beats of what's playing, and when they're heard, by the clock of `draw`. */
+  private beats: { at: number; strength: number }[] = []
   private opened = 0
   private dirty = true
   private frame = 0
@@ -333,6 +346,13 @@ export class SkyCanvas {
     }
   }
 
+  /** A beat of what's playing, heard in that long. */
+  beat(strength: number, inMs: number) {
+    const at = performance.now() + Math.max(0, inMs - SHOWN_AFTER_MS)
+    this.beats.push({ at, strength })
+    window.setTimeout(this.kick, Math.max(0, at - performance.now()))
+  }
+
   /** Draws on the next frame. Something that moves slowly may be waiting, but not this. */
   kick = () => {
     clearTimeout(this.timer)
@@ -413,15 +433,26 @@ export class SkyCanvas {
       this.dirty = false
     }
     this.flares = this.flares.filter((flare) => now - flare.at < FLARE_MS)
+    // The beat: the latest one heard, settling, and the strong ones' ripples.
+    this.beats = this.beats.filter((b) => now - b.at < RIPPLE_MS)
+    const heard = this.beats.filter((b) => b.at <= now)
+    const beat = heard.reduce(
+      (most, b) => Math.max(most, b.strength * Math.exp(-(now - b.at) / BEAT_MS)),
+      0,
+    )
+    const ripples = heard
+      .filter((b) => b.strength >= STRONG)
+      .map((b) => ({ age: (now - b.at) / RIPPLE_MS, strength: b.strength }))
     const ctx = context(over)
     const ring = sonar?.radius ?? null
-    const marks = { ...this.pointed, flares: this.flares, reveal, afterglow, ring }
+    const marks = { ...this.pointed, flares: this.flares, reveal, afterglow, ring, beat, ripples }
     if (ctx) paintOver(ctx, f, scene, marks, now)
 
+    const beating = playing !== null && (beat > 0.04 || ripples.length > 0)
     if (isMoving || reveal < 1 || afterglow > 0 || this.flares.length > 0 || sonar) {
       this.kick()
-    } else if (drifting) {
-      this.timer = window.setTimeout(this.kick, DRIFT_MS)
+    } else if (beating || drifting) {
+      this.timer = window.setTimeout(this.kick, beating ? BEAT_FRAME_MS : DRIFT_MS)
     } else if ((playing !== null || signal !== null) && !calm()) {
       this.timer = window.setTimeout(this.kick, SLOW_MS)
     } else if (g.tilt > 0.3 && !calm()) {

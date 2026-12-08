@@ -656,6 +656,10 @@ export interface Marks {
   afterglow?: number
   /** How far out the sonar is, while music is looked for. */
   ring?: number | null
+  /** The beat of what's playing, from 1 as it's heard down to 0. */
+  beat?: number
+  /** Strong beats going out from the playing star: how far, from 0 to 1, and how strong. */
+  ripples?: { age: number; strength: number }[]
 }
 
 /** What moves: the sweep, the star that's playing, the signal and the moment a star is charted. */
@@ -901,19 +905,49 @@ export function paintOver(
     label(ctx, placed.album.title, x, at.y + 12, behind)
   }
 
-  // The star that's playing, in the sights.
+  // The star that's playing, in the sights. On each beat they swell and settle, its constellation
+  // brightens, and a strong one sends a ripple out across the dust around it.
   if (marks.playing !== null) {
     const star = chart.stars[marks.playing]
     const at = place(marks.playing)
-    const r = coreOf(f, star, bright(marks.playing)) * at.near + 7 + Math.sin(now / 450) * 1.2
-    lines(star.album, fade(c.data, 0.55))
-    ring(at.x, at.y, r, c.data, 1.3)
+    const beat = marks.beat ?? 0
+    const core = coreOf(f, star, bright(marks.playing)) * at.near
+    const r = core + 7 + Math.sin(now / 450) * 1.2 + beat * 4
+    for (const ripple of marks.ripples ?? []) {
+      const out = 1 - (1 - ripple.age) ** 3
+      const reach = r + 6 + out * 90 * Math.max(0.5, at.near)
+      const band = ctx.createRadialGradient(at.x, at.y, reach * 0.82, at.x, at.y, reach)
+      const strength = (1 - ripple.age) ** 2 * ripple.strength
+      band.addColorStop(0, fade(c.data, 0))
+      band.addColorStop(0.75, fade(c.data, 0.07 * strength))
+      band.addColorStop(1, fade(c.data, 0))
+      ctx.globalCompositeOperation = 'lighter'
+      ctx.fillStyle = band
+      ctx.beginPath()
+      ctx.arc(at.x, at.y, reach, 0, 2 * Math.PI)
+      ctx.fill()
+      ctx.globalCompositeOperation = 'source-over'
+      ring(at.x, at.y, reach, fade(c.data, 0.3 * strength), 1)
+    }
+    if (beat > 0.01) {
+      const size = (core * 10 + 26) * (0.7 + 0.5 * beat)
+      ctx.globalCompositeOperation = 'lighter'
+      ctx.globalAlpha = beat * 0.7
+      ctx.drawImage(glow(c), at.x - size / 2, at.y - size / 2, size, size)
+      ctx.globalAlpha = 1
+      ctx.globalCompositeOperation = 'source-over'
+    }
+    lines(star.album, fade(c.data, 0.55 + 0.4 * beat), 1 + beat * 0.6)
+    ring(at.x, at.y, r, c.data, 1.3 + beat)
     const turn = now / 2400
     ctx.beginPath()
     for (let k = 0; k < 4; k++) {
       const angle = turn + (k * Math.PI) / 2
       ctx.moveTo(at.x + Math.cos(angle) * (r + 3), at.y + Math.sin(angle) * (r + 3))
-      ctx.lineTo(at.x + Math.cos(angle) * (r + 8), at.y + Math.sin(angle) * (r + 8))
+      ctx.lineTo(
+        at.x + Math.cos(angle) * (r + 8 + beat * 3),
+        at.y + Math.sin(angle) * (r + 8 + beat * 3),
+      )
     }
     ctx.stroke()
     const placed = chart.albums[star.album]

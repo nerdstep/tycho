@@ -3,9 +3,12 @@
 //! The player fills a buffer ahead of time, and the sound device empties it from a thread of its
 //! own, which must never wait for anything.
 
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed},
+use std::{
+    sync::{
+        Arc, OnceLock,
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed},
+    },
+    time::{Duration, Instant},
 };
 
 use anyhow::{Context, Result};
@@ -14,6 +17,8 @@ use cpal::{
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
 use rtrb::{Consumer, Producer, RingBuffer};
+
+use super::pulse::Until;
 
 const CHANNELS: usize = 2;
 /// Enough to get through a busy moment, and to let the player rest in between.
@@ -42,6 +47,17 @@ struct Shared {
     /// How often it didn't.
     gaps: AtomicU64,
     broken: AtomicBool,
+    /// The first frame the device was last given, and when that's heard, in nanoseconds of
+    /// [`clock_now`]. Zero until it's given any.
+    heard_from: AtomicU64,
+    heard_at: AtomicU64,
+}
+
+/// Nanoseconds since Tycho first asked, never zero.
+fn clock_now(at: Instant) -> u64 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    let start = *START.get_or_init(Instant::now);
+    (at.saturating_duration_since(start).as_nanos() as u64).max(1)
 }
 
 /// The device's side.
@@ -51,8 +67,9 @@ pub struct Feed {
 }
 
 impl Feed {
-    /// Fills `out` with what's next, or silence.
-    pub fn fill(&mut self, out: &mut [f32]) {
+    /// Fills `out` with what's next, or silence. It starts to be heard `ahead` from now, as the
+    /// device says.
+    pub fn fill(&mut self, out: &mut [f32], ahead: Duration) {
         let shared = &self.shared;
         let mut taken = shared.taken.load(Relaxed);
         let ready = (self.buffer.slots() / CHANNELS) as u64;
@@ -76,6 +93,10 @@ impl Feed {
         }
         silence.fill(0.0);
 
+        if frames > 0 {
+            shared.heard_from.store(taken, Relaxed);
+            shared.heard_at.store(clock_now(Instant::now() + ahead), Relaxed);
+        }
         if frames < wanted && dropped == 0 && shared.steady.load(Relaxed) {
             shared.gaps.fetch_add(1, Relaxed);
         }
@@ -175,6 +196,34 @@ impl Output {
     pub fn is_broken(&self) -> bool {
         self.shared.broken.load(Relaxed)
     }
+
+    /// When what's put into the buffer is heard.
+    pub fn clock(&self) -> Clock {
+        Clock { shared: self.shared.clone(), rate: self.rate }
+    }
+}
+
+/// Says when a frame put into an output is heard.
+pub(crate) struct Clock {
+    shared: Arc<Shared>,
+    rate: u32,
+}
+
+impl Clock {
+    /// When a frame is heard, from what the device was last given, if it was given anything.
+    pub fn until(&self, frame: u64) -> Option<Until> {
+        let at = self.stamp().filter(|at| *at > 0)?;
+        let from = self.shared.heard_from.load(Relaxed);
+        let offset = (i128::from(frame) - i128::from(from)) * 1_000_000_000 / i128::from(self.rate);
+        let until = i128::from(at) + offset - i128::from(clock_now(Instant::now()));
+        let nanos = |n: i128| Duration::from_nanos(u64::try_from(n).unwrap_or(u64::MAX));
+        Some(if until >= 0 { Until::In(nanos(until)) } else { Until::Ago(nanos(-until)) })
+    }
+
+    /// Changes each time the device is given more.
+    pub fn stamp(&self) -> Option<u64> {
+        Some(self.shared.heard_at.load(Relaxed))
+    }
 }
 
 /// Plays through whatever Windows plays through, and follows it when that changes. Windows also
@@ -190,7 +239,10 @@ pub fn speakers() -> Open {
         let breaker = feed.breaker();
         let stream = device.build_output_stream(
             config,
-            move |out: &mut [f32], _| feed.fill(out),
+            move |out: &mut [f32], info: &cpal::OutputCallbackInfo| {
+                let when = info.timestamp();
+                feed.fill(out, when.playback.duration_since(when.callback));
+            },
             move |e| match e.kind() {
                 // It goes on by itself.
                 ErrorKind::DeviceChanged | ErrorKind::Xrun | ErrorKind::RealtimeDenied => {}

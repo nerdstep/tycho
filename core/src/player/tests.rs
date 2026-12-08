@@ -70,7 +70,7 @@ impl Fake {
                 let mut out = [0.0; 800];
                 while open.load(Relaxed) {
                     if playing.load(Relaxed) {
-                        feed.fill(&mut out);
+                        feed.fill(&mut out, Duration::ZERO);
                         let audio = out.iter().step_by(2).filter(|s| **s != 0.0);
                         fake.heard.lock().unwrap().extend(audio);
                     }

@@ -199,6 +199,11 @@ The whole library on one round chart, like a planisphere. A button next to the s
 - **Clicking a star** picks its album: a dashed circle goes around the album, a small ring marks the song it was picked by, and a card shows how much of it is charted, with buttons to play it or see its tracks.
 - **It opens with a sweep** around the dial, the first time it's shown in a window, and a quicker one, 0.8 seconds, each time someone switches back to it from the albums. In a galaxy, the beam and its trail lie in its plane and stay straight, like a radar on a table, uncovering stars where they've been wound to. Not when coming back from an album's tracks or a search, nor when the system asks for less motion.
 - **A sonar goes out when someone asks for music to be looked for,** with "Look for new music" or by adding a folder. A ring travels from the core to the rim every 2.4 seconds while the scan runs, lighting what it passes. It goes out at least once, even when the scan is over in a moment. New music it finds stays hidden until a ring that went out after it was found reaches it, so it appears across the years as the ring passes. Scans of their own, when the window opens, are silent. When music is added to an empty library, the star field appears once it's read, and the whole sky comes in with the first ring instead of the opening sweep.
+- **It pulses with the music,** while something plays and the star field shows. On each beat the playing star glows, its sights swell and its constellation brightens, settling in about a fifth of a second, and a strong beat sends a ripple out across the dust around it.
+  - **The beat is heard in the player,** as it puts music into the sound device's buffer, up to two seconds ahead: a sudden rise in the bass, below 150 Hz, against how much it has risen and fallen over the last second and a half. Beats are at least 0.28 seconds apart. A beat is stronger the more it stands out and the steadier the beat around it is, so music without a clear one pulses gently. It follows the kick drum, so in drum and bass it hits on and off the beat, as the music does.
+  - **Each beat is kept by its place in what the device was given,** and the device says when what it's given is heard, its own delay included. Pauses, seeks and skips need nothing more. A thread hands beats to the window 120 ms before they're heard, and the window draws each on time.
+  - **Only while it's wanted:** without the star field showing, the music isn't listened to, and nothing is sent. Not when the system asks for less motion. While only the beat moves, the front is drawn 30 times a second, so it costs about what the star field does anyway, around 5% of one core.
+  - **Later,** from a beat grid that Drift works out ahead of time. It could feed Eos too.
 - **Cost:** the stars are drawn by the graphics card with WebGL (`ui/src/lib/skyGl.ts`), all in one go. Lines and text are drawn on canvases behind and in front of them, and the mouse finds stars with the same math, worked out only when it moves. The sky is drawn again only when it changes or moves, and the front 20 times a second while the signal or a playing star is in it. That's about 2% of one core, and nothing while the window is closed, hidden, or showing albums.
 
 #### The galaxy
@@ -256,7 +261,8 @@ Done when it's the player used every day.
 - [ ] Keep, rest and retire
 - [ ] Fading, tuned against real history
 - [ ] The time dial
-- [ ] Pulse with the music while it plays: the playing star, its sights and its constellation on each beat, and a faint ripple across nearby dust on strong ones. At first from the audio as it plays: loudness and onsets measured in the player, held back by the sound card's delay so they're in time with what's heard. Later from a beat grid that Drift works out ahead of time. Only while music plays and the star field shows, not when the system asks for less motion, and gentle on music without a clear beat. It could feed Eos too.
+- [x] Pulse with the music while it plays, from the audio as it plays
+- [ ] Pulse from a beat grid that Drift works out ahead of time
 
 ### 3. Tidy
 
