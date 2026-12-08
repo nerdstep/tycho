@@ -11,7 +11,7 @@ use anyhow::Result;
 use crate::{
     Recorder,
     db::{Db, Ended},
-    player::{Command, Event, Item, Player},
+    player::{Command, Event, Item, Player, Pulse},
     queue::Queue,
 };
 
@@ -184,6 +184,11 @@ impl Deck {
     pub fn dismiss(&self) {
         self.state().failed = None;
         (self.on_change)(Change::Progress);
+    }
+
+    /// The beat of what's playing, until it's shut down.
+    pub fn pulse(&self) -> Option<Arc<Pulse>> {
+        lock(&self.player).as_ref().map(Player::pulse)
     }
 
     /// Stops, and returns once everything is in the history.

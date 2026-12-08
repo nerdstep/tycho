@@ -11,11 +11,11 @@ import {
   type PointerEvent,
 } from 'react'
 
-import { api, type Album, type Item, type Signal } from '@/api'
+import { api, on, type Album, type Item, type Signal } from '@/api'
 import { smallCover } from '@/lib/covers'
 import { number } from '@/lib/format'
 import { REGIONS, chart as layout } from '@/lib/sky'
-import { SkyCanvas } from '@/lib/skyCanvas'
+import { SkyCanvas, calm } from '@/lib/skyCanvas'
 import { ago, albumBrightness, chartedOf } from '@/lib/stars'
 import { useRun, type Sky } from '@/lib/state'
 import { cn } from '@/lib/utils'
@@ -94,6 +94,19 @@ export const StarField = memo(function StarField({
     if (entered > 0) canvas.sweepAgain()
   }, [canvas, entered])
 
+  // The spectrum moves round the rim, and the playing star with its bass, while it shows and
+  // motion is welcome. Paused, nothing comes.
+  const pulsing = playing !== null && !hidden
+  useEffect(() => {
+    if (!pulsing || calm()) return undefined
+    void api.setPulse(true)
+    const stop = on('sound', (sound) => canvas.hear(sound))
+    return () => {
+      stop()
+      void api.setPulse(false)
+    }
+  }, [canvas, pulsing])
+
   // A sonar for each time someone asks for music to be looked for, but only once. One asked for
   // while there was no star field, as the library was empty, brings in the whole sky.
   const opening = useRef(true)
@@ -169,9 +182,9 @@ export const StarField = memo(function StarField({
   }
 
   const drag = useRef<{ x: number; y: number; far: number; turning: boolean } | null>(null)
-  const tilt = (on: boolean) => {
-    canvas.tilt(on)
-    setTilted(on)
+  const tilt = (leaning: boolean) => {
+    canvas.tilt(leaning)
+    setTilted(leaning)
     setPointed(null)
   }
   const pick = (e: PointerEvent | MouseEvent) => {

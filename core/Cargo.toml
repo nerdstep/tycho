@@ -13,6 +13,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png"]
 lofty = "0.25"
 rtrb = "0.4"
 rusqlite = { version = "0.43", features = ["bundled", "fallible_uint"] }
+rustfft = "6.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"

@@ -70,7 +70,7 @@ impl Fake {
                 let mut out = [0.0; 800];
                 while open.load(Relaxed) {
                     if playing.load(Relaxed) {
-                        feed.fill(&mut out);
+                        feed.fill(&mut out, Duration::ZERO);
                         let audio = out.iter().step_by(2).filter(|s| **s != 0.0);
                         fake.heard.lock().unwrap().extend(audio);
                     }
@@ -399,18 +399,19 @@ fn what_is_prepared_already_can_stay() {
     });
     let Event::Started(_) = setup.next() else { panic!("it didn't start") };
     let dir = setup.folder.path();
-    // Sent by someone who thinks that nothing has started yet.
+    // Sent by someone who thinks that nothing has started yet. The files that are there already
+    // aren't written again, as the player may be reading them.
     let same = vec![
-        wav(dir, 1000, 900, RATE),
-        wav(dir, 2000, 500, RATE),
-        wav(dir, 3000, 500, RATE),
+        item(dir.join("1000.wav"), 900),
+        item(dir.join("2000.wav"), 500),
+        item(dir.join("3000.wav"), 500),
         wav(dir, 4000, 500, RATE),
     ];
     setup.player.send(Command::UpNext(numbered(1, same)));
     let ends = setup.ends();
     let expected = [(1, 900), (2, 500), (3, 500), (4, 500)];
     assert_eq!(ends.iter().map(|e| e.0).collect::<Vec<_>>(), expected.map(|e| e.0));
-    assert_eq!(ends.iter().map(|e| e.2).sum::<u64>(), 2400);
+    assert_eq!(ends.iter().map(|e| e.2).sum::<u64>(), 2400, "{ends:?}");
     assert_eq!(setup.fake.heard_ms(1000, RATE), 900);
 }
 

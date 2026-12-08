@@ -1,3 +1,4 @@
+import { getVersion } from '@tauri-apps/api/app'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 
@@ -278,17 +279,30 @@ export const api = {
   seek: (toMs: number) => invoke<void>('seek', { toMs: Math.round(toMs) }),
   setVolume: (volume: number) => invoke<void>('set_volume', { volume }),
   dismiss: () => invoke<void>('dismiss'),
+  /** Whether the star field wants the spectrum of what's playing, as `sound` events. */
+  setPulse: (wanted: boolean) => invoke<void>('set_pulse', { on: wanted }),
   getUpdates: () => invoke<Updates>('get_updates'),
   setAutoUpdates: (auto: boolean) => invoke<void>('set_auto_updates', { on: auto }),
   /** Checks now. Resolves to the version that's ready to install. */
+  /** Tycho's version, from src-tauri/Cargo.toml. */
+  version: () => getVersion(),
   checkForUpdates: () => invoke<string | null>('check_for_updates'),
   /** If it works, Tycho closes and comes back as the new version. */
   installUpdate: () => invoke<void>('install_update'),
   openRelease: () => invoke<void>('open_release'),
 }
 
+/** How loud each band of what's playing is about to be. */
+export interface Levels {
+  inMs: number
+  /** From the lowest notes to the highest, each from 0 to 255. */
+  bands: number[]
+}
+
 interface Events {
   library: null
+  /** What's about to be heard, in order. */
+  sound: Levels[]
   scan: Scan
   songs: Songs
   progress: Progress

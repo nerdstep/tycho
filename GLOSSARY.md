@@ -81,9 +81,17 @@ _Avoid_: Map, galaxy
 The star field leaned back into a spiral galaxy. Regions wind into arms, and stars heard lately lie in its bright middle, while uncharted and long-faded ones drift out into the haze around it.
 _Avoid_: 3D view, tilt
 
+**Pulse**:
+The star field moving with the music while it plays: the spectrum round the rim, and the playing star swelling when the kick or snare hits.
+_Avoid_: Visualizer
+
 **Sonar**:
 The rings that go out over the star field when someone asks Tycho to look for new music. Music it finds appears as they pass.
 _Avoid_: Scan (that's the reading of the files itself)
+
+**Spectrum**:
+The ring just inside the rim of the star field that shows how loud the music is from its lowest notes, at the top, down both sides to its highest, at the bottom, as it plays.
+_Avoid_: Equalizer, EQ (an equalizer changes the sound; the spectrum only shows it)
 
 **Region**:
 A slice of the star field for a family of genres, such as rock or electronic. An album is in the region most of its songs are in.

@@ -6,6 +6,7 @@ mod media;
 #[cfg(windows)]
 mod panel;
 mod player;
+mod pulse;
 mod signal;
 mod tidy;
 mod updates;
@@ -33,6 +34,8 @@ pub struct Tycho {
     covers: Covers,
     /// Whether someone said yes to looking things up online, and what was found.
     lookups: tidy::Lookups,
+    /// The beat of what's playing, while the star field wants it.
+    beats: pulse::Beats,
 }
 
 impl Tycho {
@@ -119,6 +122,7 @@ pub fn run() {
         .plugin(medina::updates::plugin())
         .register_asynchronous_uri_scheme_protocol("cover", covers::serve)
         .invoke_handler(tauri::generate_handler![
+            pulse::set_pulse,
             library::get_library,
             library::search,
             library::suggest_folder,
@@ -185,6 +189,7 @@ pub fn run() {
                 #[cfg(windows)]
                 panel: panel::DesktopPanel::new(settings.corner),
                 lookups: tidy::Lookups::new(settings.lookups, settings.discogs),
+                beats: pulse::Beats::default(),
                 deck,
             });
             #[cfg(windows)]

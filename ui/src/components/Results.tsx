@@ -60,7 +60,7 @@ export function Results({
                     key={id}
                     album={album}
                     sky={sky}
-                    isPlaying={id === playingAlbum}
+                    playing={id === playingAlbum ? playing : undefined}
                     onOpen={onOpen}
                   />
                 )

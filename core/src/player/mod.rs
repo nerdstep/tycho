@@ -1,11 +1,13 @@
 //! Plays one song after another, and keeps exact count of what was listened to.
 
 pub(crate) mod output;
+mod pulse;
 
 use std::{
     collections::VecDeque,
     path::PathBuf,
     sync::{
+        Arc,
         atomic::{AtomicU64, Ordering},
         mpsc::{Receiver, RecvTimeoutError, Sender, channel},
     },
@@ -18,6 +20,8 @@ use crate::{
     source::Source,
 };
 use output::{Open, Output};
+pub use pulse::{BANDS, Levels, Pulse};
+use pulse::{Listener, Spectrum};
 
 /// How long the player rests once the buffer is full.
 const REST: Duration = Duration::from_millis(250);
@@ -107,6 +111,7 @@ pub enum Event {
 pub struct Player {
     commands: Option<Sender<Command>>,
     thread: Option<JoinHandle<()>>,
+    pulse: Arc<Pulse>,
 }
 
 impl Player {
@@ -118,10 +123,17 @@ impl Player {
     pub(crate) fn start_with(open: Open, volume: f32) -> std::io::Result<(Self, Receiver<Event>)> {
         let (commands, received) = channel();
         let (sent, events) = channel();
+        let pulse = Arc::new(Pulse::default());
+        let beats = pulse.clone();
         let thread = std::thread::Builder::new()
             .name("player".into())
-            .spawn(move || Engine::new(open, volume, sent).run(&received))?;
-        Ok((Self { commands: Some(commands), thread: Some(thread) }, events))
+            .spawn(move || Engine::new(open, volume, sent, beats).run(&received))?;
+        Ok((Self { commands: Some(commands), thread: Some(thread), pulse }, events))
+    }
+
+    /// The beat of what's playing.
+    pub fn pulse(&self) -> Arc<Pulse> {
+        self.pulse.clone()
     }
 
     pub fn send(&self, command: Command) {
@@ -178,10 +190,14 @@ struct Engine {
     gaps: u64,
     /// The last item that ended.
     last_id: u64,
+    /// The beat, for whoever wants it, and what listens for it while they do.
+    pulse: Arc<Pulse>,
+    listener: Option<Listener>,
+    spectra: Vec<Spectrum>,
 }
 
 impl Engine {
-    fn new(open: Open, volume: f32, events: Sender<Event>) -> Self {
+    fn new(open: Open, volume: f32, events: Sender<Event>, pulse: Arc<Pulse>) -> Self {
         Self {
             open,
             items: Vec::new(),
@@ -201,6 +217,9 @@ impl Engine {
             last_second: None,
             gaps: 0,
             last_id: 0,
+            pulse,
+            listener: None,
+            spectra: Vec::new(),
         }
     }
 
@@ -350,6 +369,7 @@ impl Engine {
     fn begin(&mut self, index: usize) {
         let Some(item) = self.items.get(index).cloned() else { return };
         self.paused = false;
+        self.pulse.set_paused(false);
         self.jump(index, 0);
         self.send(Event::Started(item));
     }
@@ -377,6 +397,7 @@ impl Engine {
             return;
         }
         self.paused = paused;
+        self.pulse.set_paused(paused);
         if paused
             && self.playing
             && let Some(output) = &self.output
@@ -442,6 +463,9 @@ impl Engine {
             output.drop_rest();
             output.written()
         });
+        // What it heard is gone, and what follows doesn't follow on from it.
+        self.pulse.clear();
+        self.listener = None;
         self.segments = [Segment { index, start, from_ms, error }].into();
     }
 
@@ -453,6 +477,7 @@ impl Engine {
         self.close_output();
         match Output::open(&mut self.open, rate, self.volume) {
             Ok(output) => {
+                self.pulse.set_clock(Some(output.clock()));
                 self.output = Some(output);
                 self.lost = false;
             }
@@ -461,6 +486,8 @@ impl Engine {
     }
 
     fn close_output(&mut self) {
+        self.pulse.set_clock(None);
+        self.listener = None;
         self.gaps += self.output.take().map_or(0, |output| output.gaps());
         self.counted = 0;
         self.playing = false;
@@ -574,7 +601,17 @@ impl Engine {
         let Some(output) = &mut self.output else { return };
         loop {
             if self.chunk_used < self.chunk.len() {
-                self.chunk_used += output.write(&self.chunk[self.chunk_used..]);
+                let (from, frame) = (self.chunk_used, output.written());
+                self.chunk_used += output.write(&self.chunk[from..]);
+                // Listened to as it's sent, while anyone wants the pulse.
+                if self.pulse.is_wanted() {
+                    let rate = output.rate();
+                    let listener = self.listener.get_or_insert_with(|| Listener::new(rate));
+                    listener.hear(&self.chunk[from..self.chunk_used], frame, &mut self.spectra);
+                    self.pulse.add(self.spectra.drain(..));
+                } else {
+                    self.listener = None;
+                }
                 if self.chunk_used < self.chunk.len() {
                     output.set_steady(true);
                     return;

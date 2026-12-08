@@ -23,11 +23,14 @@ export function Cover({
   album,
   sky,
   lit = 1,
+  playing,
   className,
 }: {
   src: string
   album: Album
   sky: Sky
+  /** The song that's playing, if it's on this album, which a constellation marks. */
+  playing?: number
   /** How bright it is, from 0 to 1. */
   lit?: number
   className?: string
@@ -39,7 +42,7 @@ export function Cover({
       style={{ '--lit': lit.toFixed(2) }}
     >
       {failed === src || missingCovers.has(src) ? (
-        <Constellation album={album} sky={sky} />
+        <Constellation album={album} sky={sky} playing={playing} />
       ) : (
         <img
           // A new one for each, so the last cover doesn't stay until the next has loaded.

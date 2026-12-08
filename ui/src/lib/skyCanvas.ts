@@ -1,3 +1,5 @@
+import type { Levels } from '@/api'
+
 import {
   MOST_TILT,
   MOST_ZOOM,
@@ -43,7 +45,39 @@ const DRIFT = 0.00004
 const SLOW_MS = 50
 const HOME: View = { zoom: 1, x: 0, y: 0, tilt: 0, turn: 0 }
 
-const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+/** While only the spectrum moves, 30 times a second, and 60 while the playing star swells, as it
+ * moves farther. */
+const SOUND_FRAME_MS = 33
+const SWELL_FRAME_MS = 16
+/** The bands of the spectrum the playing star swells with: from the top of the ring round to two
+ * o'clock, up to about 350 Hz, where a kick and the body of a snare are. */
+const PUNCH_BANDS = 12
+/** The star swells when they jump above how loud they've been over about this long, so a held
+ * note doesn't keep it swollen. A jump is the mean of the three biggest, so one band flickering
+ * doesn't swell it. */
+const USUAL_MS = 150
+const JUMPS = 3
+/** Jumps smaller than this are left out, and the rest swell it this much. */
+const SMALLEST_JUMP = 0.06
+const PUNCH = 2.6
+/** A swell already under way is only started again by one this much bigger, so it settles
+ * smoothly through the small hits between big ones. */
+const BIGGER = 0.15
+/** A swell takes about this long to grow, and this long to settle. */
+const SWELL_MS = 30
+const PUNCH_MS = 120
+/** What's drawn shows about a frame later, so the spectrum is drawn that much early. */
+const SHOWN_AFTER_MS = 16
+/** A band of the spectrum rises at once, and falls back over about this long. */
+const FALL_MS = 110
+/** The top of each band stays this long, then falls this much of the way down a millisecond. */
+const HOLD_MS = 350
+const PEAK_FALL = 0.0012
+/** A spectrum this old with nothing after it means nothing more is coming, as after a pause. */
+const STALE_MS = 80
+
+/** Whether the system asks for less motion. */
+export const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 /** Places in the chart's stars and albums. */
 export interface Pointed {
@@ -84,6 +118,21 @@ export class SkyCanvas {
   /** Where each star is on screen, as x and y. */
   private places = new Float32Array(0)
   private flares: { star: number; at: number }[] = []
+  /** The spectrum of what's playing, as it comes, and as it shows: rising and falling, and the
+   * top of each band lately, and when that was. */
+  private sounds: { at: number; bands: number[] }[] = []
+  private levels = new Float32Array(0)
+  private peaks = new Float32Array(0)
+  private peaked = new Float64Array(0)
+  private heard = 0
+  /** How loud each of those bands has been lately, the last jump above that, and when it was
+   * heard. */
+  private usual = new Float32Array(PUNCH_BANDS)
+  private punch = 0
+  private punched = 0
+  /** How swollen the playing star is drawn, growing toward the punch, and when it was drawn. */
+  private swell = 0
+  private swelled = 0
   private opened = 0
   private dirty = true
   private frame = 0
@@ -333,6 +382,85 @@ export class SkyCanvas {
     }
   }
 
+  /** The spectrum of what's playing, about to be heard. */
+  hear(levels: Levels[]) {
+    const now = performance.now()
+    for (const { bands, inMs } of levels) {
+      this.sounds.push({ at: now + Math.max(0, inMs - SHOWN_AFTER_MS), bands })
+    }
+    // Drawn already, unless nothing was moving.
+    if (!this.timer && !this.frame) this.kick()
+  }
+
+  /** Brings the spectrum up to `now`, and says how much of it shows. */
+  private listen(now: number) {
+    const sounds = this.sounds
+    // Each measurement heard since the last frame counts for the punch, so none is missed.
+    for (const sound of sounds) {
+      if (sound.at > now) break
+      if (sound.at <= this.punched) continue
+      this.hit(sound)
+    }
+    while (sounds.length > 1 && sounds[1].at <= now) sounds.shift()
+    const latest = sounds[0]?.at <= now ? sounds[0] : null
+    if (latest && now - latest.at > STALE_MS) sounds.shift()
+    const bands = latest && now - latest.at <= STALE_MS ? latest.bands : null
+    const n = bands?.length ?? this.levels.length
+    if (this.levels.length !== n) {
+      this.levels = new Float32Array(n)
+      this.peaks = new Float32Array(n)
+      this.peaked = new Float64Array(n)
+    }
+    const since = Math.min(100, now - (this.heard || now))
+    this.heard = now
+    const falls = 1 - Math.exp(-since / FALL_MS)
+    let most = 0
+    for (let i = 0; i < n; i++) {
+      const to = bands ? bands[i] / 255 : 0
+      const level = to >= this.levels[i] ? to : this.levels[i] + (to - this.levels[i]) * falls
+      this.levels[i] = level
+      if (level >= this.peaks[i]) {
+        this.peaks[i] = level
+        this.peaked[i] = now
+      } else if (now - this.peaked[i] > HOLD_MS) {
+        this.peaks[i] = Math.max(level, this.peaks[i] - since * PEAK_FALL)
+      }
+      most = Math.max(most, this.peaks[i])
+    }
+    return most
+  }
+
+  /** A jump in the low bands above how loud they've been lately, which swells the playing star. */
+  private hit({ at, bands }: { at: number; bands: number[] }) {
+    const since = Math.min(100, at - (this.punched || at))
+    const follows = 1 - Math.exp(-since / USUAL_MS)
+    const jumps: number[] = []
+    for (let i = 0; i < PUNCH_BANDS; i++) {
+      const level = (bands[i] ?? 0) / 255
+      jumps.push(level - this.usual[i])
+      this.usual[i] += (level - this.usual[i]) * follows
+    }
+    jumps.sort((a, b) => b - a)
+    const jump = jumps.slice(0, JUMPS).reduce((sum, each) => sum + each, 0) / JUMPS
+    const hit = Math.min(1, Math.max(0, jump - SMALLEST_JUMP) * PUNCH)
+    this.punch *= Math.exp(-since / PUNCH_MS)
+    if (hit > this.punch + BIGGER) this.punch = hit
+    this.punched = at
+  }
+
+  /** How swollen the playing star is now, from 0 to 1: growing quickly toward the punch, and
+   * settling with it. */
+  private swellAt(now: number) {
+    const punch = this.punch * Math.exp(-Math.max(0, now - this.punched) / PUNCH_MS)
+    const since = Math.min(100, now - (this.swelled || now))
+    this.swelled = now
+    this.swell =
+      punch > this.swell
+        ? this.swell + (punch - this.swell) * (1 - Math.exp(-since / SWELL_MS))
+        : punch
+    return this.swell
+  }
+
   /** Draws on the next frame. Something that moves slowly may be waiting, but not this. */
   kick = () => {
     clearTimeout(this.timer)
@@ -413,15 +541,28 @@ export class SkyCanvas {
       this.dirty = false
     }
     this.flares = this.flares.filter((flare) => now - flare.at < FLARE_MS)
+    const sounding = playing !== null && this.listen(now) > 0.005
+    const spectrum = sounding ? { levels: this.levels, peaks: this.peaks } : null
+    // The playing star swells when the kick or snare hits, and settles while a note is held.
+    const bass = sounding ? this.swellAt(now) : 0
     const ctx = context(over)
     const ring = sonar?.radius ?? null
-    const marks = { ...this.pointed, flares: this.flares, reveal, afterglow, ring }
+    const marks = {
+      ...this.pointed,
+      flares: this.flares,
+      reveal,
+      afterglow,
+      ring,
+      bass,
+      spectrum,
+    }
     if (ctx) paintOver(ctx, f, scene, marks, now)
 
     if (isMoving || reveal < 1 || afterglow > 0 || this.flares.length > 0 || sonar) {
       this.kick()
-    } else if (drifting) {
-      this.timer = window.setTimeout(this.kick, DRIFT_MS)
+    } else if (sounding || drifting) {
+      const every = bass > 0.02 ? SWELL_FRAME_MS : sounding ? SOUND_FRAME_MS : DRIFT_MS
+      this.timer = window.setTimeout(this.kick, every)
     } else if ((playing !== null || signal !== null) && !calm()) {
       this.timer = window.setTimeout(this.kick, SLOW_MS)
     } else if (g.tilt > 0.3 && !calm()) {

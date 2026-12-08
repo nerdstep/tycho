@@ -174,18 +174,19 @@ It's light or dark as the system has it, or as the **Theme** setting says: Syste
 - **The star field is a night sky in both.** In a light window it's a dark pane under the header, and the cards and buttons on it are dark too. It was tried as a printed star chart, with ink for light. Nothing can glow on paper, so the stars heard lately, which should stand out most, were blots.
 
 - **Albums are as bright as they're charted.** Under each cover is a row with a star per track: a ring if uncharted, filled if charted. Pointing at a cover shows it in full.
-- **An album without a cover** gets a constellation instead, with a star per track. In the collection this was tried on, that's about one in six.
+- **An album without a cover** gets a constellation instead, with a star per track. In the collection this was tried on, that's about one in six. While one of its tracks plays, that track's star is in cyan sights, as in the star field, on its tile, its page and in the player.
 - **What's playing and what's next** are in a column on the right. In a small window that column is all there is, with a button to find music.
 - **The seek bar marks where the track gets charted.** Skipping a part moves the mark, as skipped parts don't count.
 - **One search box** for albums, artists and tracks.
 - **Shuffle** plays uncharted tracks first, and keeps going.
 - **Brightness** starts at full, and loses about two thirds of the way to its lowest, 35%, over 40 days. An uncharted cover has half its brightness, which could become a setting if people ask for one. In dark, a cover loses brightness toward black, and in light the same share toward white, as an old print fades, and it loses color in both.
+- **The player's cover of an uncharted track stays dim,** and lights up in one go, over 1.1 seconds, the moment the track is charted, with the star on the seek bar. It used to brighten a little every second as it was heard, which nobody noticed, and its transitions ran end to end, redrawing the window at the display's rate for as long as the track played.
 
-It has no playlists, tag editing, equalizer, skins or settings screen. The settings menu has only the theme.
+It has no playlists, tag editing, equalizer, skins or settings screen. The settings menu has only the theme and updates, and says which version of Tycho it is at the bottom, as in Tightbeam.
 
 ### The star field
 
-The whole library on one round chart, like a planisphere. A button next to the search box switches between it and the albums, and the window remembers which.
+The whole library on one round chart, like a planisphere. A button next to the search box switches between it and the albums, and the window remembers which. Each remembers the album it had open, so switching back shows it again, and the button for the one that's showing goes back from its album. It's off while Tidy up or a search is shown, which have their own way back.
 
 - **Every track is a star,** and copies share one. Uncharted ones are faint dust, in two shades so it isn't flat. Charted ones glow as bright as they are, and those heard in about the last week shine with four points.
 - **Out from the middle is time:** a ring per decade, from the oldest year most of the music is from (the earliest 2% are pulled in) to the newest at the rim. Albums without a year are inside the hub.
@@ -199,6 +200,12 @@ The whole library on one round chart, like a planisphere. A button next to the s
 - **Clicking a star** picks its album: a dashed circle goes around the album, a small ring marks the song it was picked by, and a card shows how much of it is charted, with buttons to play it or see its tracks.
 - **It opens with a sweep** around the dial, the first time it's shown in a window, and a quicker one, 0.8 seconds, each time someone switches back to it from the albums. In a galaxy, the beam and its trail lie in its plane and stay straight, like a radar on a table, uncovering stars where they've been wound to. Not when coming back from an album's tracks or a search, nor when the system asks for less motion.
 - **A sonar goes out when someone asks for music to be looked for,** with "Look for new music" or by adding a folder. A ring travels from the core to the rim every 2.4 seconds while the scan runs, lighting what it passes. It goes out at least once, even when the scan is over in a moment. New music it finds stays hidden until a ring that went out after it was found reaches it, so it appears across the years as the ring passes. Scans of their own, when the window opens, are silent. When music is added to an empty library, the star field appears once it's read, and the whole sky comes in with the first ring instead of the opening sweep.
+- **It pulses with the music,** while something plays and the star field shows. The spectrum moves round the inside of the rim, so different parts of the music move different parts of the ring, and the playing star swells, glows and brightens its constellation when the kick or snare hits.
+  - **The spectrum** is 32 bands, from 40 Hz at the top down both sides to 16 kHz at the bottom, each about a third of an octave. The player measures it with an FFT over the last 46 ms of the music, 86 times a second. Each band adds up the power in the bins it covers, so music that's as loud in each octave shows level. Bands above 1 kHz are lifted 2 dB an octave, as music is quieter up there. It shows 30 dB down from the loudest band lately, which falls 4 dB a second in a quieter part, so a quiet song still moves. On screen a band rises at once and falls back over about 110 ms, and a cap stays at its top for 350 ms before it falls. It sits inside the rim because the artists' ticks and the regions' names are outside it.
+  - **The star swells on jumps in the low bands, not on beats or loudness.** It first swelled on beats found in the bass, with a ripple across the dust on strong ones, but it was hard to tell what it hit on, and the ripples looked off. Then it followed how loud the bass was, which held it swollen through a held note. Now it watches the ring from the top round to two o'clock, 40 to about 350 Hz, where a kick and the body of a snare are. A hit is the mean of the three biggest jumps of those bands above how loud each has been over the last 150 ms, less 0.06, times 2.6, so one band flickering doesn't swell it. A swell under way is only started again by a hit 0.15 bigger, so it settles smoothly through the small ones between big ones. It grows over about 30 ms and settles over 120 ms, drawn 60 times a second while it moves. A held note gives one swell as it starts. It's worked out in the window from every measurement, so it moves with what the ring shows.
+  - **Each spectrum is measured in the player,** as it puts music into the sound device's buffer, up to two seconds ahead, **and kept by its place in what the device was given,** and the device says when what it's given is heard, its own delay included. Pauses, seeks and skips need nothing more. A thread hands them to the window 120 ms before they're heard, and the window draws each on time.
+  - **Only while it's wanted:** without the star field showing, the music isn't listened to, and nothing is sent. Not when the system asks for less motion. While only the pulse moves, the front is drawn 30 times a second, which costs about 2–3% of one core more than the star field does anyway.
+  - **Later,** beats from a beat grid that Drift works out ahead of time. It could feed Eos too.
 - **Cost:** the stars are drawn by the graphics card with WebGL (`ui/src/lib/skyGl.ts`), all in one go. Lines and text are drawn on canvases behind and in front of them, and the mouse finds stars with the same math, worked out only when it moves. The sky is drawn again only when it changes or moves, and the front 20 times a second while the signal or a playing star is in it. That's about 2% of one core, and nothing while the window is closed, hidden, or showing albums.
 
 #### The galaxy
@@ -256,7 +263,8 @@ Done when it's the player used every day.
 - [ ] Keep, rest and retire
 - [ ] Fading, tuned against real history
 - [ ] The time dial
-- [ ] Pulse with the music while it plays: the playing star, its sights and its constellation on each beat, and a faint ripple across nearby dust on strong ones. At first from the audio as it plays: loudness and onsets measured in the player, held back by the sound card's delay so they're in time with what's heard. Later from a beat grid that Drift works out ahead of time. Only while music plays and the star field shows, not when the system asks for less motion, and gentle on music without a clear beat. It could feed Eos too.
+- [x] Pulse with the music while it plays, from the audio as it plays
+- [ ] Pulse from a beat grid that Drift works out ahead of time
 
 ### 3. Tidy
 

@@ -14,7 +14,7 @@ import { Problem } from './Problem'
 import { SPARK } from './Stars'
 import { UpNext } from './UpNext'
 
-/** How bright the cover of an uncharted track starts out. */
+/** How bright the cover of an uncharted track is, until it's charted. */
 const DARK = 0.1
 
 /** The current song, its controls, and what's up next. */
@@ -153,7 +153,6 @@ function Current({
     setChartedAt(progress.positionMs)
   }
   const album = places.get(item.song)?.album
-  const share = Math.min(1, progress.listenedMs / item.enoughMs)
 
   return (
     <>
@@ -162,7 +161,8 @@ function Current({
           src={largeCover(item.song)}
           album={album}
           sky={sky}
-          lit={heardAt === undefined ? DARK + (1 - DARK) * share : 1}
+          lit={heardAt === undefined ? DARK : 1}
+          playing={item.song}
           // In a low window, there has to be room for the rest.
           className="mx-auto mb-3.5 w-full max-w-[min(100%,38vh)] short:max-w-[24vh]"
         />
