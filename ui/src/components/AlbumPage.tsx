@@ -50,6 +50,7 @@ export function AlbumPage({
           src={largeCover(album.id)}
           album={album}
           sky={sky}
+          playing={playing}
           className="w-28 shrink-0 wide:w-48"
         />
         <div className="min-w-0 select-text">

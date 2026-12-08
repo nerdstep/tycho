@@ -1,3 +1,4 @@
+import { getVersion } from '@tauri-apps/api/app'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 
@@ -283,6 +284,8 @@ export const api = {
   getUpdates: () => invoke<Updates>('get_updates'),
   setAutoUpdates: (auto: boolean) => invoke<void>('set_auto_updates', { on: auto }),
   /** Checks now. Resolves to the version that's ready to install. */
+  /** Tycho's version, from src-tauri/Cargo.toml. */
+  version: () => getVersion(),
   checkForUpdates: () => invoke<string | null>('check_for_updates'),
   /** If it works, Tycho closes and comes back as the new version. */
   installUpdate: () => invoke<void>('install_update'),

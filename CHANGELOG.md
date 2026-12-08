@@ -6,6 +6,8 @@ Changes that people using Tycho will notice. Add a line under **Unreleased** as 
 
 - **The star field moves with the music.** While something plays, a ring of bars inside the rim shows the music from its lowest notes, at the top, to its highest, at the bottom. The playing star swells when the kick or snare hits. It's off when your computer asks for less motion.
 - While a song that isn't charted yet plays, its cover stays dim, and it lights up in one go the moment the song is charted. It used to brighten a little every second, which was hard to notice, and redrew the whole window as fast as the screen could show it, taking about a sixth of a processor core.
+- On an album without a cover, the playing track's star is marked with sights, as in the star field.
+- The settings menu says which version of Tycho you have.
 - **Albums** and **Star field** can be switched while an album is open. Each remembers the album it had open, and the one that's showing takes you back from the album to the grid or the star field.
 
 ## 0.1.1 (2026-12-07)

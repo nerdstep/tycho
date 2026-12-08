@@ -50,8 +50,8 @@ export const Albums = memo(function Albums({
   /** The player offers the signal while nothing plays, so a wide window needn't here. */
   signalInPlayer: boolean
   sky: Sky
-  /** The album that's playing. */
-  playing: number | null | undefined
+  /** The song that's playing, and its album. */
+  playing: { song: number; album: number | null } | null
   /** It stays where it was scrolled to. */
   hidden: boolean
   onOpen: (album: number) => void
@@ -139,7 +139,7 @@ export const Albums = memo(function Albums({
               album={album}
               sky={sky}
               group={group}
-              isPlaying={album.id === playing}
+              playing={album.id === playing?.album ? playing.song : undefined}
               onOpen={onOpen}
             />
           ))}

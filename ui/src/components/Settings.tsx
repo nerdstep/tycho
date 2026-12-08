@@ -4,14 +4,17 @@ import { Button } from '@nerdstep/medina/ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@nerdstep/medina/ui/dropdown-menu'
 import { Settings as Icon } from 'lucide-react'
+import { useEffect, useState } from 'react'
 
 import { api, type Updates } from '@/api'
 
-/** The few settings Tycho has: the theme and updates, as in the other apps. */
+/** The few settings Tycho has, the theme and updates, and its version, as in the other apps. */
 export function Settings({
   updates,
   onUpdates,
@@ -22,6 +25,11 @@ export function Settings({
   onUpdates: () => Promise<void>
   onError: (e: string) => void
 }) {
+  const [version, setVersion] = useState('')
+  useEffect(() => {
+    void api.version().then(setVersion, () => {})
+  }, [])
+
   // Undefined if it failed, which is shown like any other failure.
   const check = async () => {
     try {
@@ -56,6 +64,14 @@ export function Settings({
               }
             />
             <CheckForUpdatesItem onCheck={check} />
+          </>
+        )}
+        {version && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup>
+              <DropdownMenuLabel className="text-xs font-normal">Tycho {version}</DropdownMenuLabel>
+            </DropdownMenuGroup>
           </>
         )}
       </DropdownMenuContent>

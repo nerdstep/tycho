@@ -220,7 +220,7 @@ export function App() {
                   signal={signal}
                   signalInPlayer={!songs.current}
                   sky={sky}
-                  playing={songs.current?.album}
+                  playing={songs.current}
                   hidden={view !== 'albums' || tidying || album !== undefined || matches !== null}
                   onOpen={open}
                 />

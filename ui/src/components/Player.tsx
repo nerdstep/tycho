@@ -162,6 +162,7 @@ function Current({
           album={album}
           sky={sky}
           lit={heardAt === undefined ? DARK : 1}
+          playing={item.song}
           // In a low window, there has to be room for the rest.
           className="mx-auto mb-3.5 w-full max-w-[min(100%,38vh)] short:max-w-[24vh]"
         />

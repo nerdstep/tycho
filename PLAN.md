@@ -174,7 +174,7 @@ It's light or dark as the system has it, or as the **Theme** setting says: Syste
 - **The star field is a night sky in both.** In a light window it's a dark pane under the header, and the cards and buttons on it are dark too. It was tried as a printed star chart, with ink for light. Nothing can glow on paper, so the stars heard lately, which should stand out most, were blots.
 
 - **Albums are as bright as they're charted.** Under each cover is a row with a star per track: a ring if uncharted, filled if charted. Pointing at a cover shows it in full.
-- **An album without a cover** gets a constellation instead, with a star per track. In the collection this was tried on, that's about one in six.
+- **An album without a cover** gets a constellation instead, with a star per track. In the collection this was tried on, that's about one in six. While one of its tracks plays, that track's star is in cyan sights, as in the star field, on its tile, its page and in the player.
 - **What's playing and what's next** are in a column on the right. In a small window that column is all there is, with a button to find music.
 - **The seek bar marks where the track gets charted.** Skipping a part moves the mark, as skipped parts don't count.
 - **One search box** for albums, artists and tracks.
@@ -182,7 +182,7 @@ It's light or dark as the system has it, or as the **Theme** setting says: Syste
 - **Brightness** starts at full, and loses about two thirds of the way to its lowest, 35%, over 40 days. An uncharted cover has half its brightness, which could become a setting if people ask for one. In dark, a cover loses brightness toward black, and in light the same share toward white, as an old print fades, and it loses color in both.
 - **The player's cover of an uncharted track stays dim,** and lights up in one go, over 1.1 seconds, the moment the track is charted, with the star on the seek bar. It used to brighten a little every second as it was heard, which nobody noticed, and its transitions ran end to end, redrawing the window at the display's rate for as long as the track played.
 
-It has no playlists, tag editing, equalizer, skins or settings screen. The settings menu has only the theme.
+It has no playlists, tag editing, equalizer, skins or settings screen. The settings menu has only the theme and updates, and says which version of Tycho it is at the bottom, as in Tightbeam.
 
 ### The star field
 

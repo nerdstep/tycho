@@ -59,8 +59,34 @@ export function StarRow({ album, sky }: { album: Album; sky: Sky }) {
   )
 }
 
+/** A ring round the playing song's star, with four ticks, as in the star field. */
+function Sights({ at: [cx, cy] }: { at: [number, number] }) {
+  const r = 5.6
+  const ticks = [0, 1, 2, 3].map((k) => {
+    const angle = Math.PI / 4 + (k * Math.PI) / 2
+    const [dx, dy] = [Math.cos(angle), Math.sin(angle)]
+    return `M${cx + dx * (r + 1.2)} ${cy + dy * (r + 1.2)}L${cx + dx * (r + 3.4)} ${cy + dy * (r + 3.4)}`
+  })
+  return (
+    <g fill="none" stroke="var(--data)" strokeWidth="0.9" strokeLinecap="round">
+      <circle cx={cx} cy={cy} r={r} />
+      <path d={ticks.join('')} />
+    </g>
+  )
+}
+
 /** Stands in for a missing cover. Longer tracks have bigger stars. */
-export function Constellation({ album, sky }: { album: Album; sky: Sky }) {
+export function Constellation({
+  album,
+  sky,
+  playing,
+}: {
+  album: Album
+  sky: Sky
+  /** The song that's playing, if it's on this album: its star is in the sights, as in the star
+   * field. */
+  playing?: number
+}) {
   const songs = album.songs.slice(0, MOST_STARS)
   const { stars, lines } = useMemo(
     () => constellation(album.id, songs.length),
@@ -92,6 +118,7 @@ export function Constellation({ album, sky }: { album: Album; sky: Sky }) {
           <circle key={song.id} cx={cx} cy={cy} r={r} fill={shade(brightness(heardAt, sky.now))} />
         )
       })}
+      {songs.map((song, i) => song.id === playing && <Sights key={song.id} at={stars[i]} />)}
     </svg>
   )
 }

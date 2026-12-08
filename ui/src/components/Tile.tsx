@@ -14,19 +14,21 @@ import { StarRow } from './Stars'
 export const Tile = memo(function Tile({
   album,
   sky,
-  isPlaying,
+  playing,
   group,
   onOpen,
 }: {
   album: Album
   sky: Sky
-  isPlaying: boolean
+  /** The song that's playing, if it's on this album. */
+  playing: number | undefined
   /** Set on the first one of each, so it can be jumped to. */
   group?: string
   onOpen: (album: number) => void
 }) {
   const run = useRun()
   const lit = albumBrightness(album, sky.heard, sky.now)
+  const isPlaying = playing !== undefined
   return (
     <div className="tile group relative min-w-0" data-group={group}>
       <button
@@ -35,7 +37,7 @@ export const Tile = memo(function Tile({
         title={album.title}
         className="block w-full rounded-lg text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
       >
-        <Cover src={smallCover(album.id)} album={album} sky={sky} lit={lit} />
+        <Cover src={smallCover(album.id)} album={album} sky={sky} lit={lit} playing={playing} />
         <StarRow album={album} sky={sky} />
         <span
           className={cn('block truncate font-medium', isPlaying && 'text-data')}
