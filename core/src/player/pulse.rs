@@ -1,18 +1,21 @@
-//! The beat of what's playing, for the star field to pulse with.
+//! The beat and the spectrum of what's playing, for the star field to pulse with.
 //!
 //! The player listens to the music as it goes into the sound device's buffer, up to two seconds
-//! before it's heard, and notes where it hits: a sudden rise in the bass, measured against how
-//! much it rises and falls lately. Each beat is kept by its place in what was sent to the device,
-//! which then says when that place will be heard. So pauses, seeks and skips need nothing more.
+//! before it's heard. It notes where it hits: a sudden rise in the bass, measured against how much
+//! it rises and falls lately. And it measures how loud it is from the lowest notes to the highest,
+//! in bands. Each is kept by its place in what was sent to the device, which then says when that
+//! place will be heard. So pauses, seeks and skips need nothing more.
 
 use std::{
     collections::VecDeque,
     sync::{
-        Mutex, PoisonError,
+        Arc, Mutex, PoisonError,
         atomic::{AtomicBool, Ordering::Relaxed},
     },
     time::Duration,
 };
+
+use rustfft::{Fft, FftPlanner, num_complex::Complex};
 
 use super::output::Clock;
 
@@ -35,6 +38,22 @@ const REMEMBERED: usize = 8;
 /// A beat that should have been heard this long ago is dropped instead of pulsed late.
 const LATE: Duration = Duration::from_millis(40);
 
+/// How many bands the spectrum has, from the lowest notes to the highest, a third of an octave
+/// or so each.
+pub const BANDS: usize = 32;
+const LOWEST_HZ: f32 = 40.0;
+const HIGHEST_HZ: f32 = 16_000.0;
+/// How much music the spectrum is measured over: about 46 ms, enough for the bass to show.
+const MEASURED_SECONDS: f32 = 0.04;
+/// How many decibels the spectrum shows, down from the loudest lately.
+const RANGE_DB: f32 = 30.0;
+/// How fast what's loudest lately falls in a quieter part, in decibels a second.
+const SETTLES_DB: f32 = 4.0;
+/// Quieter than this, in decibels of a full-scale sine, nothing shows.
+const SILENT_DB: f32 = -70.0;
+/// Notes above 1 kHz are lifted this much an octave, as music is quieter up there.
+const LIFT_DB: f32 = 2.0;
+
 /// A beat, at a frame of what was sent to the sound device.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Beat {
@@ -52,10 +71,34 @@ pub struct Due {
     pub strength: f32,
 }
 
-/// The beats of what's playing, shared by the player and whoever pulses with them.
+/// How loud each band is, at a frame of what was sent to the sound device.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Spectrum {
+    pub frame: u64,
+    pub bands: [u8; BANDS],
+}
+
+/// How loud each band of the spectrum is about to be.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Levels {
+    /// How long until it's heard.
+    pub after: Duration,
+    /// From the lowest notes to the highest, each from 0 to 255.
+    pub bands: [u8; BANDS],
+}
+
+/// What was found in the music, for the player to hand over.
+#[derive(Default)]
+pub(crate) struct Heard {
+    pub beats: Vec<Beat>,
+    pub spectra: Vec<Spectrum>,
+}
+
+/// The beats and the spectrum of what's playing, shared by the player and whoever pulses with
+/// them.
 #[derive(Default)]
 pub struct Pulse {
-    /// Whether anyone wants beats. Without, the music isn't listened to at all.
+    /// Whether anyone wants them. Without, the music isn't listened to at all.
     wanted: AtomicBool,
     state: Mutex<State>,
 }
@@ -63,6 +106,7 @@ pub struct Pulse {
 #[derive(Default)]
 struct State {
     beats: VecDeque<Beat>,
+    spectra: VecDeque<Spectrum>,
     clock: Option<Clock>,
     paused: bool,
     /// What the clock said before playing went on again. Until it says something new, it can't
@@ -76,7 +120,7 @@ impl Pulse {
     pub fn want(&self, wanted: bool) {
         self.wanted.store(wanted, Relaxed);
         if !wanted {
-            self.state().beats.clear();
+            self.state().forget();
         }
     }
 
@@ -84,47 +128,41 @@ impl Pulse {
         self.wanted.load(Relaxed)
     }
 
-    /// The beats that will be heard within that long, in order. They're taken, so each is only
-    /// given once. Those that were missed are dropped.
-    pub fn due(&self, within: Duration) -> Vec<Due> {
+    /// The beats and the spectra that will be heard within that long, in order. They're taken, so
+    /// each is only given once. Those that were missed are dropped.
+    pub fn due(&self, within: Duration) -> (Vec<Due>, Vec<Levels>) {
         let mut state = self.state();
-        let State { beats, clock, paused, stale } = &mut *state;
-        let mut due = Vec::new();
-        let Some(clock) = clock.as_ref().filter(|_| !*paused) else { return due };
+        let State { beats, spectra, clock, paused, stale } = &mut *state;
+        let Some(clock) = clock.as_ref().filter(|_| !*paused) else { return Default::default() };
         if stale.is_some() && clock.stamp() == *stale {
-            return due;
+            return Default::default();
         }
-        while let Some(beat) = beats.front() {
-            // Not heard yet, or not even started.
-            let Some(until) = clock.until(beat.frame) else { break };
-            match until {
-                Until::Ago(ago) if ago > LATE => {}
-                Until::Ago(_) => due.push(Due { after: Duration::ZERO, strength: beat.strength }),
-                Until::In(after) if after <= within => {
-                    due.push(Due { after, strength: beat.strength });
-                }
-                Until::In(_) => break,
-            }
-            beats.pop_front();
-        }
-        due
+        let beats = take(beats, clock, within, |beat| beat.frame)
+            .map(|(after, beat)| Due { after, strength: beat.strength })
+            .collect();
+        let levels = take(spectra, clock, within, |spectrum| spectrum.frame)
+            .map(|(after, spectrum)| Levels { after, bands: spectrum.bands })
+            .collect();
+        (beats, levels)
     }
 
-    pub(crate) fn add(&self, beats: impl IntoIterator<Item = Beat>) {
-        self.state().beats.extend(beats);
+    pub(crate) fn add(&self, heard: &mut Heard) {
+        let mut state = self.state();
+        state.beats.extend(heard.beats.drain(..));
+        state.spectra.extend(heard.spectra.drain(..));
     }
 
     /// What's sent to the device now, if there's a device. Beats from before are gone.
     pub(crate) fn set_clock(&self, clock: Option<Clock>) {
         let mut state = self.state();
-        state.beats.clear();
+        state.forget();
         state.clock = clock;
     }
 
     /// What was sent to the device won't be heard after all, as after a jump.
     pub(crate) fn clear(&self) {
         let mut state = self.state();
-        state.beats.clear();
+        state.forget();
         state.stale = state.clock.as_ref().and_then(Clock::stamp);
     }
 
@@ -139,6 +177,38 @@ impl Pulse {
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+impl State {
+    fn forget(&mut self) {
+        self.beats.clear();
+        self.spectra.clear();
+    }
+}
+
+/// Takes what's heard within that long from the front of a queue, with how long until it is.
+fn take<'a, T>(
+    queue: &'a mut VecDeque<T>,
+    clock: &'a Clock,
+    within: Duration,
+    frame: impl Fn(&T) -> u64 + 'a,
+) -> impl Iterator<Item = (Duration, T)> + 'a {
+    std::iter::from_fn(move || {
+        loop {
+            // Not heard yet, or not even started.
+            let until = clock.until(frame(queue.front()?))?;
+            let after = match until {
+                Until::Ago(ago) if ago > LATE => None,
+                Until::Ago(_) => Some(Duration::ZERO),
+                Until::In(after) if after <= within => Some(after),
+                Until::In(_) => return None,
+            };
+            let item = queue.pop_front()?;
+            if let Some(after) = after {
+                return Some((after, item));
+            }
+        }
+    })
 }
 
 /// When a frame is heard.
@@ -171,6 +241,7 @@ pub(crate) struct Listener {
     heard: u64,
     since: u64,
     gaps: VecDeque<u64>,
+    spectrum: Analyser,
 }
 
 impl Listener {
@@ -191,11 +262,12 @@ impl Listener {
             heard: 0,
             since: u64::MAX / 2,
             gaps: VecDeque::new(),
+            spectrum: Analyser::new(rate),
         }
     }
 
-    /// Listens to interleaved stereo starting at that frame, and adds the beats in it.
-    pub fn hear(&mut self, samples: &[f32], frame: u64, beats: &mut Vec<Beat>) {
+    /// Listens to interleaved stereo starting at that frame, and adds what's in it.
+    pub fn hear(&mut self, samples: &[f32], frame: u64, heard: &mut Heard) {
         for (i, pair) in samples.as_chunks::<2>().0.iter().enumerate() {
             if self.filled == 0 {
                 self.start = frame + i as u64;
@@ -204,9 +276,12 @@ impl Listener {
             self.low += self.follow * (mono - self.low);
             self.bass += self.low * self.low;
             self.all += mono * mono;
+            self.spectrum.push(mono);
             self.filled += 1;
             if self.filled == self.hop {
-                beats.extend(self.measure());
+                let (end, quiet) = (self.start + self.hop as u64, self.all / self.hop as f32);
+                heard.beats.extend(self.measure());
+                heard.spectra.extend(self.spectrum.measure(end, quiet < QUIETEST, self.hop));
             }
         }
     }
@@ -266,6 +341,112 @@ impl Listener {
     }
 }
 
+/// Measures how loud each band of the spectrum is, over the last moment of the music.
+struct Analyser {
+    fft: Arc<dyn Fft<f32>>,
+    /// The last of the music, round and round, and where the next goes.
+    recent: Vec<f32>,
+    at: usize,
+    /// How much has been pushed, until it's enough to measure.
+    pushed: usize,
+    /// Softens the edges of what's measured, so the bands don't bleed into each other.
+    window: Vec<f32>,
+    buffer: Vec<Complex<f32>>,
+    scratch: Vec<Complex<f32>>,
+    /// Where each band starts and ends, in the measurement's bins, from low to high.
+    edges: [f32; BANDS + 1],
+    /// How much each band is lifted, in decibels.
+    lifts: [f32; BANDS],
+    /// Makes a full-scale sine 0 dB.
+    scale: f32,
+    /// The loudest band lately, in decibels, and how much that falls each frame.
+    loudest: f32,
+    settles: f32,
+}
+
+impl Analyser {
+    fn new(rate: u32) -> Self {
+        let rate_f = rate as f32;
+        let size = ((rate_f * MEASURED_SECONDS) as usize).next_power_of_two().max(256);
+        let fft = FftPlanner::new().plan_fft_forward(size);
+        let window: Vec<f32> = (0..size)
+            .map(|i| 0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / size as f32).cos())
+            .collect();
+        let sum: f32 = window.iter().sum();
+        let bin_hz = rate_f / size as f32;
+        let highest = HIGHEST_HZ.min(rate_f * 0.45);
+        let hz = |k: usize| LOWEST_HZ * (highest / LOWEST_HZ).powf(k as f32 / BANDS as f32);
+        let edges = std::array::from_fn(|k| hz(k) / bin_hz);
+        let lifts = std::array::from_fn(|k| {
+            let middle = (hz(k) * hz(k + 1)).sqrt();
+            LIFT_DB * (middle / 1000.0).log2().max(0.0)
+        });
+        Self {
+            scratch: vec![Complex::default(); fft.get_inplace_scratch_len()],
+            fft,
+            recent: vec![0.0; size],
+            at: 0,
+            pushed: 0,
+            window,
+            buffer: vec![Complex::default(); size],
+            edges,
+            lifts,
+            scale: 4.0 / (sum * sum),
+            loudest: SILENT_DB + RANGE_DB,
+            settles: SETTLES_DB / rate_f,
+        }
+    }
+
+    fn push(&mut self, mono: f32) {
+        self.recent[self.at] = mono;
+        self.at = (self.at + 1) % self.recent.len();
+        self.pushed = self.pushed.saturating_add(1);
+    }
+
+    /// The spectrum of the music up to `end`, the frame after the last one pushed, which spans
+    /// `hop` frames since the last. None until there's enough music to measure.
+    fn measure(&mut self, end: u64, quiet: bool, hop: usize) -> Option<Spectrum> {
+        let size = self.recent.len();
+        if self.pushed < size {
+            return None;
+        }
+        // Heard most in the middle of what's measured.
+        let frame = end - size as u64 / 2;
+        self.loudest = (self.loudest - self.settles * hop as f32).max(SILENT_DB + RANGE_DB);
+        if quiet {
+            return Some(Spectrum { frame, bands: [0; BANDS] });
+        }
+        let (newer, older) = self.recent.split_at(self.at);
+        for ((into, sample), weight) in
+            self.buffer.iter_mut().zip(older.iter().chain(newer)).zip(&self.window)
+        {
+            *into = Complex::new(sample * weight, 0.0);
+        }
+        self.fft.process_with_scratch(&mut self.buffer, &mut self.scratch);
+        let power = |bin: usize| self.buffer.get(bin).map_or(0.0, Complex::norm_sqr) * self.scale;
+
+        // Each band adds up what's in the bins it covers, and the share of those it covers in
+        // part. So a band narrower than a bin, low down, takes its share of that bin.
+        let mut decibels = [SILENT_DB; BANDS];
+        for (k, db) in decibels.iter_mut().enumerate() {
+            let (from, to) = (self.edges[k] + 0.5, self.edges[k + 1] + 0.5);
+            let mut sum = 0.0;
+            let mut bin = from.floor();
+            while bin < to {
+                let covered = (bin + 1.0).min(to) - bin.max(from);
+                sum += power(bin as usize) * covered;
+                bin += 1.0;
+            }
+            *db = 10.0 * sum.max(1e-12).log10() + self.lifts[k];
+        }
+        let top = decibels.iter().copied().fold(f32::MIN, f32::max);
+        self.loudest = self.loudest.max(top);
+        let floor = self.loudest - RANGE_DB;
+        let bands = decibels.map(|db| ((db - floor) / RANGE_DB * 255.0).clamp(0.0, 255.0) as u8);
+        Some(Spectrum { frame, bands })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -292,14 +473,35 @@ mod tests {
         samples
     }
 
-    fn beats(samples: &[f32]) -> Vec<Beat> {
+    fn hear(samples: &[f32]) -> Heard {
         let mut listener = Listener::new(RATE);
-        let mut found = Vec::new();
+        let mut heard = Heard::default();
         // In pieces, as the player sends it.
         for (k, piece) in samples.chunks(4410 * 2).enumerate() {
-            listener.hear(piece, (k * 4410) as u64, &mut found);
+            listener.hear(piece, (k * 4410) as u64, &mut heard);
         }
-        found
+        heard
+    }
+
+    fn beats(samples: &[f32]) -> Vec<Beat> {
+        hear(samples).beats
+    }
+
+    /// Seconds of a sine at that pitch, in stereo.
+    fn tone(seconds: f32, hz: f32) -> Vec<f32> {
+        (0..(seconds * RATE as f32) as usize)
+            .flat_map(|i| {
+                let sample = (i as f32 / RATE as f32 * 2.0 * std::f32::consts::PI * hz).sin() * 0.3;
+                [sample, sample]
+            })
+            .collect()
+    }
+
+    /// The band that's loudest at the end of it, and how loud the others are.
+    fn loudest(samples: &[f32]) -> (usize, [u8; BANDS]) {
+        let last = *hear(samples).spectra.last().expect("measured");
+        let top = (0..BANDS).max_by_key(|k| last.bands[*k]).expect("bands");
+        (top, last.bands)
     }
 
     #[test]
@@ -331,11 +533,44 @@ mod tests {
     }
 
     #[test]
+    fn a_low_note_shows_low_and_a_high_one_high() {
+        let (low, bands) = loudest(&tone(1.0, 60.0));
+        assert!(low <= 3, "60 Hz in band {low}: {bands:?}");
+        assert_eq!(bands[low], 255);
+        // The rest falls away, well before the treble.
+        assert!(bands[BANDS / 2..].iter().all(|band| *band < 40), "{bands:?}");
+
+        let (high, bands) = loudest(&tone(1.0, 5000.0));
+        assert!((22..=27).contains(&high), "5 kHz in band {high}: {bands:?}");
+        assert!(bands[..BANDS / 2].iter().all(|band| *band < 40), "{bands:?}");
+    }
+
+    #[test]
+    fn silence_shows_nothing() {
+        let heard = hear(&vec![0.0; RATE as usize * 2]);
+        assert!(!heard.spectra.is_empty());
+        assert!(heard.spectra.iter().all(|spectrum| spectrum.bands == [0; BANDS]));
+    }
+
+    #[test]
+    fn a_spectrum_is_measured_about_every_hop_in_order() {
+        let spectra = hear(&tone(2.0, 440.0)).spectra;
+        // 86 a second, after the first moment.
+        assert!((166..=172).contains(&spectra.len()), "{}", spectra.len());
+        assert!(spectra.windows(2).all(|pair| pair[0].frame < pair[1].frame));
+    }
+
+    #[test]
     fn nothing_is_due_without_a_device_or_while_paused() {
         let pulse = Pulse::default();
-        pulse.add([Beat { frame: 10, strength: 1.0 }]);
-        assert!(pulse.due(Duration::from_secs(1)).is_empty());
+        let mut heard = Heard {
+            beats: vec![Beat { frame: 10, strength: 1.0 }],
+            spectra: vec![Spectrum { frame: 10, bands: [9; BANDS] }],
+        };
+        pulse.add(&mut heard);
+        assert!(heard.beats.is_empty() && heard.spectra.is_empty());
+        assert_eq!(pulse.due(Duration::from_secs(1)), (vec![], vec![]));
         pulse.set_paused(true);
-        assert!(pulse.due(Duration::from_secs(1)).is_empty());
+        assert_eq!(pulse.due(Duration::from_secs(1)), (vec![], vec![]));
     }
 }

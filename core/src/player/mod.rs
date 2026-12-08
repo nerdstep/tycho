@@ -20,8 +20,8 @@ use crate::{
     source::Source,
 };
 use output::{Open, Output};
-use pulse::{Beat, Listener};
-pub use pulse::{Due, Pulse};
+pub use pulse::{BANDS, Due, Levels, Pulse};
+use pulse::{Heard, Listener};
 
 /// How long the player rests once the buffer is full.
 const REST: Duration = Duration::from_millis(250);
@@ -193,7 +193,7 @@ struct Engine {
     /// The beat, for whoever wants it, and what listens for it while they do.
     pulse: Arc<Pulse>,
     listener: Option<Listener>,
-    beats: Vec<Beat>,
+    heard: Heard,
 }
 
 impl Engine {
@@ -219,7 +219,7 @@ impl Engine {
             last_id: 0,
             pulse,
             listener: None,
-            beats: Vec::new(),
+            heard: Heard::default(),
         }
     }
 
@@ -603,12 +603,12 @@ impl Engine {
             if self.chunk_used < self.chunk.len() {
                 let (from, frame) = (self.chunk_used, output.written());
                 self.chunk_used += output.write(&self.chunk[from..]);
-                // Listened to as it's sent, while anyone wants the beat.
+                // Listened to as it's sent, while anyone wants the pulse.
                 if self.pulse.is_wanted() {
                     let rate = output.rate();
                     let listener = self.listener.get_or_insert_with(|| Listener::new(rate));
-                    listener.hear(&self.chunk[from..self.chunk_used], frame, &mut self.beats);
-                    self.pulse.add(self.beats.drain(..));
+                    listener.hear(&self.chunk[from..self.chunk_used], frame, &mut self.heard);
+                    self.pulse.add(&mut self.heard);
                 } else {
                     self.listener = None;
                 }

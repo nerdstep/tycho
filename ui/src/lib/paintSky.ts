@@ -660,6 +660,9 @@ export interface Marks {
   beat?: number
   /** Strong beats going out from the playing star: how far, from 0 to 1, and how strong. */
   ripples?: { age: number; strength: number }[]
+  /** How loud each band of what's playing is, from the lowest notes to the highest, and the top
+   * of each lately, from 0 to 1. */
+  spectrum?: { levels: Float32Array; peaks: Float32Array } | null
 }
 
 /** What moves: the sweep, the star that's playing, the signal and the moment a star is charted. */
@@ -742,6 +745,8 @@ export function paintOver(
     ctx.globalAlpha = 1
     if (marks.reveal < 1) return
   }
+
+  if (marks.spectrum && f.lift < 1) paintSpectrum(ctx, f, c, marks.spectrum)
 
   const bright = (i: number) => {
     const heardAt = sky.heard.get(chart.stars[i].track)
@@ -988,6 +993,53 @@ export function paintOver(
 }
 
 /** The nearest star to a point on screen, if one is close enough. */
+/** How far in from the rim the spectrum starts, and reaches at most, in pixels. */
+const SPECTRUM_GAP = 3
+const SPECTRUM_REACH = 30
+
+/**
+ * The spectrum of what's playing, round the inside of the rim: the lowest notes at the top, and
+ * higher ones down both sides to the highest at the bottom. Like the rim, a galaxy has none.
+ */
+function paintSpectrum(
+  ctx: CanvasRenderingContext2D,
+  f: Frame,
+  c: Colors,
+  { levels, peaks }: { levels: Float32Array; peaks: Float32Array },
+) {
+  const reach = Math.min(SPECTRUM_REACH, f.scale * 0.08)
+  const inward = (pixels: number) => 1 - pixels / f.scale
+  const step = Math.PI / levels.length
+  ctx.globalAlpha = 1 - f.lift
+  for (let i = 0; i < levels.length; i++) {
+    // Eased, so the loud moments stand out from the rest.
+    const [level, peak] = [levels[i] ** 1.6, peaks[i] ** 1.6]
+    for (const side of [1, -1]) {
+      const [from, to] = [side * (i + 0.25) * step, side * (i + 0.75) * step]
+      if (level > 0.01) {
+        const [outer, inner] = [inward(SPECTRUM_GAP), inward(SPECTRUM_GAP + level * reach)]
+        const corners = [polar(f, from, outer), polar(f, to, outer), polar(f, to, inner)]
+        ctx.fillStyle = fade(c.data, 0.1 + 0.4 * level)
+        ctx.beginPath()
+        ctx.moveTo(corners[0].x, corners[0].y)
+        for (const at of [...corners.slice(1), polar(f, from, inner)]) ctx.lineTo(at.x, at.y)
+        ctx.fill()
+      }
+      if (peak > 0.02) {
+        const r = inward(SPECTRUM_GAP + peak * reach + 2)
+        const [a, b] = [polar(f, from, r), polar(f, to, r)]
+        ctx.strokeStyle = fade(c.data, 0.3 + 0.5 * peak)
+        ctx.lineWidth = 1.2
+        ctx.beginPath()
+        ctx.moveTo(a.x, a.y)
+        ctx.lineTo(b.x, b.y)
+        ctx.stroke()
+      }
+    }
+  }
+  ctx.globalAlpha = 1
+}
+
 export function nearest(places: Float32Array, x: number, y: number, within = 11) {
   let best: number | null = null
   let closest = within * within

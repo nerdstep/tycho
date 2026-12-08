@@ -94,13 +94,13 @@ export const StarField = memo(function StarField({
     if (entered > 0) canvas.sweepAgain()
   }, [canvas, entered])
 
-  // The star that's playing pulses with the beat, while it shows and motion is welcome. Paused,
-  // no beats come.
+  // The star that's playing pulses with the beat, and the spectrum moves round the rim, while it
+  // shows and motion is welcome. Paused, nothing comes.
   const beating = playing !== null && !hidden
   useEffect(() => {
     if (!beating || calm()) return undefined
     void api.setPulse(true)
-    const stop = on('beat', (beat) => canvas.beat(beat.strength, beat.inMs))
+    const stop = on('sound', (sound) => canvas.hear(sound))
     return () => {
       stop()
       void api.setPulse(false)

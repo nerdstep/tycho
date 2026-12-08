@@ -1,4 +1,5 @@
-//! The beat of what's playing, handed to the star field just before it's heard, while it shows.
+//! The beat and the spectrum of what's playing, handed to the star field just before they're
+//! heard, while it shows.
 
 use std::{
     sync::{
@@ -14,12 +15,12 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::{Tycho, desktop::MAIN_WINDOW};
 
-/// How long before a beat is heard it's handed over, so it arrives in time.
+/// How long before something is heard it's handed over, so it arrives in time.
 const AHEAD: Duration = Duration::from_millis(120);
-/// How often to look for beats that are due.
+/// How often to look for what's due.
 const EVERY: Duration = Duration::from_millis(30);
 
-/// Whether the star field wants the beat, and the thread that hands it over, once there is one.
+/// Whether the star field wants the pulse, and the thread that hands it over, once there is one.
 #[derive(Default)]
 pub struct Beats {
     on: AtomicBool,
@@ -33,6 +34,21 @@ struct BeatView {
     in_ms: u32,
     /// From 0 to 1.
     strength: f32,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct LevelsView {
+    in_ms: u32,
+    /// From the lowest notes to the highest, each from 0 to 255.
+    bands: Vec<u8>,
+}
+
+/// What's about to be heard.
+#[derive(Serialize, Clone)]
+struct SoundView {
+    beats: Vec<BeatView>,
+    levels: Vec<LevelsView>,
 }
 
 /// The star field shows, with something playing, or not anymore.
@@ -53,8 +69,8 @@ pub fn set_pulse(app: AppHandle, tycho: State<'_, Tycho>, on: bool) {
     }
 }
 
-/// Hands over the beats as they come due, and sleeps while they're not wanted, or once the
-/// window is closed without saying so.
+/// Hands over the beats and the spectrum as they come due, and sleeps while they're not wanted,
+/// or once the window is closed without saying so.
 fn hand_over(app: &AppHandle) {
     loop {
         let tycho = app.state::<Tycho>();
@@ -65,9 +81,20 @@ fn hand_over(app: &AppHandle) {
             thread::park();
             continue;
         }
-        for due in pulse.due(AHEAD) {
-            let in_ms = u32::try_from(due.after.as_millis()).unwrap_or(u32::MAX);
-            let _ = app.emit_to(MAIN_WINDOW, "beat", BeatView { in_ms, strength: due.strength });
+        let (beats, levels) = pulse.due(AHEAD);
+        if !beats.is_empty() || !levels.is_empty() {
+            let in_ms = |after: Duration| u32::try_from(after.as_millis()).unwrap_or(u32::MAX);
+            let sound = SoundView {
+                beats: beats
+                    .iter()
+                    .map(|due| BeatView { in_ms: in_ms(due.after), strength: due.strength })
+                    .collect(),
+                levels: levels
+                    .iter()
+                    .map(|due| LevelsView { in_ms: in_ms(due.after), bands: due.bands.to_vec() })
+                    .collect(),
+            };
+            let _ = app.emit_to(MAIN_WINDOW, "sound", sound);
         }
         thread::sleep(EVERY);
     }

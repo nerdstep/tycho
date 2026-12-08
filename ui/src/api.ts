@@ -278,7 +278,7 @@ export const api = {
   seek: (toMs: number) => invoke<void>('seek', { toMs: Math.round(toMs) }),
   setVolume: (volume: number) => invoke<void>('set_volume', { volume }),
   dismiss: () => invoke<void>('dismiss'),
-  /** Whether the star field wants the beat of what's playing, as `beat` events. */
+  /** Whether the star field wants the beat and spectrum of what's playing, as `sound` events. */
   setPulse: (wanted: boolean) => invoke<void>('set_pulse', { on: wanted }),
   getUpdates: () => invoke<Updates>('get_updates'),
   setAutoUpdates: (auto: boolean) => invoke<void>('set_auto_updates', { on: auto }),
@@ -296,9 +296,22 @@ export interface Beat {
   strength: number
 }
 
+/** How loud each band of what's playing is about to be. */
+export interface Levels {
+  inMs: number
+  /** From the lowest notes to the highest, each from 0 to 255. */
+  bands: number[]
+}
+
+/** What's about to be heard, in order. */
+export interface Sound {
+  beats: Beat[]
+  levels: Levels[]
+}
+
 interface Events {
   library: null
-  beat: Beat
+  sound: Sound
   scan: Scan
   songs: Songs
   progress: Progress

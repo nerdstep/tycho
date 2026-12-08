@@ -4,7 +4,7 @@ Changes that people using Tycho will notice. Add a line under **Unreleased** as 
 
 ## Unreleased
 
-- **The star field pulses with the music.** While something plays, its star, sights and constellation swell on each beat, and strong beats send a ripple out across the stars around it. Music without a clear beat pulses gently. It's off when your computer asks for less motion.
+- **The star field moves with the music.** While something plays, a ring of bars inside the rim shows the music from its lowest notes, at the top, to its highest, at the bottom. The playing star swells on each beat, and strong beats send a ripple out across the stars around it. It's off when your computer asks for less motion.
 
 ## 0.1.1 (2026-12-07)
 

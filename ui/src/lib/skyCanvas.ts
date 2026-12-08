@@ -1,3 +1,5 @@
+import type { Sound } from '@/api'
+
 import {
   MOST_TILT,
   MOST_ZOOM,
@@ -46,12 +48,20 @@ const HOME: View = { zoom: 1, x: 0, y: 0, tilt: 0, turn: 0 }
 /** How long a beat takes to settle, and a strong one's ripple to go out. */
 const BEAT_MS = 180
 const RIPPLE_MS = 650
-/** While only the beat moves, 30 times a second. Each beat starts on time, from its own timer. */
+/** While only the beat and the spectrum move, 30 times a second. Each beat starts on time, from
+ * its own timer. */
 const BEAT_FRAME_MS = 33
 /** A beat at least this strong sends out a ripple. */
 const STRONG = 0.7
 /** What's drawn shows about a frame later, so a beat is drawn that much early. */
 const SHOWN_AFTER_MS = 16
+/** A band of the spectrum rises at once, and falls back over about this long. */
+const FALL_MS = 110
+/** The top of each band stays this long, then falls this much of the way down a millisecond. */
+const HOLD_MS = 350
+const PEAK_FALL = 0.0012
+/** A spectrum this old with nothing after it means nothing more is coming, as after a pause. */
+const STALE_MS = 80
 
 /** Whether the system asks for less motion. */
 export const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -97,6 +107,13 @@ export class SkyCanvas {
   private flares: { star: number; at: number }[] = []
   /** Beats of what's playing, and when they're heard, by the clock of `draw`. */
   private beats: { at: number; strength: number }[] = []
+  /** The spectrum of what's playing, as it comes, and as it shows: rising and falling, and the
+   * top of each band lately, and when that was. */
+  private sounds: { at: number; bands: number[] }[] = []
+  private levels = new Float32Array(0)
+  private peaks = new Float32Array(0)
+  private peaked = new Float64Array(0)
+  private heard = 0
   private opened = 0
   private dirty = true
   private frame = 0
@@ -346,11 +363,49 @@ export class SkyCanvas {
     }
   }
 
-  /** A beat of what's playing, heard in that long. */
-  beat(strength: number, inMs: number) {
-    const at = performance.now() + Math.max(0, inMs - SHOWN_AFTER_MS)
-    this.beats.push({ at, strength })
-    window.setTimeout(this.kick, Math.max(0, at - performance.now()))
+  /** The beats and spectrum of what's playing, about to be heard. */
+  hear({ beats, levels }: Sound) {
+    const now = performance.now()
+    const when = (inMs: number) => now + Math.max(0, inMs - SHOWN_AFTER_MS)
+    for (const { strength, inMs } of beats) {
+      const at = when(inMs)
+      this.beats.push({ at, strength })
+      window.setTimeout(this.kick, at - now)
+    }
+    for (const { bands, inMs } of levels) this.sounds.push({ at: when(inMs), bands })
+    if (levels.length > 0) this.kick()
+  }
+
+  /** Brings the spectrum up to `now`, and says how much of it shows. */
+  private listen(now: number) {
+    const sounds = this.sounds
+    while (sounds.length > 1 && sounds[1].at <= now) sounds.shift()
+    const latest = sounds[0]?.at <= now ? sounds[0] : null
+    if (latest && now - latest.at > STALE_MS) sounds.shift()
+    const bands = latest && now - latest.at <= STALE_MS ? latest.bands : null
+    const n = bands?.length ?? this.levels.length
+    if (this.levels.length !== n) {
+      this.levels = new Float32Array(n)
+      this.peaks = new Float32Array(n)
+      this.peaked = new Float64Array(n)
+    }
+    const since = Math.min(100, now - (this.heard || now))
+    this.heard = now
+    const falls = 1 - Math.exp(-since / FALL_MS)
+    let most = 0
+    for (let i = 0; i < n; i++) {
+      const to = bands ? bands[i] / 255 : 0
+      const level = to >= this.levels[i] ? to : this.levels[i] + (to - this.levels[i]) * falls
+      this.levels[i] = level
+      if (level >= this.peaks[i]) {
+        this.peaks[i] = level
+        this.peaked[i] = now
+      } else if (now - this.peaked[i] > HOLD_MS) {
+        this.peaks[i] = Math.max(level, this.peaks[i] - since * PEAK_FALL)
+      }
+      most = Math.max(most, this.peaks[i])
+    }
+    return most
   }
 
   /** Draws on the next frame. Something that moves slowly may be waiting, but not this. */
@@ -443,12 +498,23 @@ export class SkyCanvas {
     const ripples = heard
       .filter((b) => b.strength >= STRONG)
       .map((b) => ({ age: (now - b.at) / RIPPLE_MS, strength: b.strength }))
+    const sounding = playing !== null && this.listen(now) > 0.005
+    const spectrum = sounding ? { levels: this.levels, peaks: this.peaks } : null
     const ctx = context(over)
     const ring = sonar?.radius ?? null
-    const marks = { ...this.pointed, flares: this.flares, reveal, afterglow, ring, beat, ripples }
+    const marks = {
+      ...this.pointed,
+      flares: this.flares,
+      reveal,
+      afterglow,
+      ring,
+      beat,
+      ripples,
+      spectrum,
+    }
     if (ctx) paintOver(ctx, f, scene, marks, now)
 
-    const beating = playing !== null && (beat > 0.04 || ripples.length > 0)
+    const beating = playing !== null && (beat > 0.04 || ripples.length > 0 || sounding)
     if (isMoving || reveal < 1 || afterglow > 0 || this.flares.length > 0 || sonar) {
       this.kick()
     } else if (beating || drifting) {
