@@ -180,6 +180,7 @@ It's light or dark as the system has it, or as the **Theme** setting says: Syste
 - **One search box** for albums, artists and tracks.
 - **Shuffle** plays uncharted tracks first, and keeps going.
 - **Brightness** starts at full, and loses about two thirds of the way to its lowest, 35%, over 40 days. An uncharted cover has half its brightness, which could become a setting if people ask for one. In dark, a cover loses brightness toward black, and in light the same share toward white, as an old print fades, and it loses color in both.
+- **The player's cover of an uncharted track stays dim,** and lights up in one go, over 1.1 seconds, the moment the track is charted, with the star on the seek bar. It used to brighten a little every second as it was heard, which nobody noticed, and its transitions ran end to end, redrawing the window at the display's rate for as long as the track played.
 
 It has no playlists, tag editing, equalizer, skins or settings screen. The settings menu has only the theme.
 
