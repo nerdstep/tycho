@@ -4,6 +4,8 @@ Tycho is a small music player for Windows and macOS, for rediscovering a collect
 
 It's young, and nobody has tried the macOS version yet.
 
+<img src="docs/screenshot.png" width="760" alt="Tycho's star field: a music collection drawn as a galaxy, with one album marked as today's signal and a song playing beside it">
+
 ## Install
 
 Download the installer from the [latest release](https://github.com/nerdstep/tycho/releases/latest).
@@ -20,7 +22,10 @@ Give it the folders your music is in. It plays MP3, AAC, FLAC and Ogg Vorbis fil
 - **The star field** shows your whole collection as a sky: the oldest music in the middle, the newest at the rim, and each family of genres in its own region.
 - **Shuffle** plays uncharted tracks first.
 - **Tidy up** finds what's missing or misspelled in your tags, such as an album without a year or an artist spelled two ways, and asks one question at a time with a suggested answer. A fix is kept in Tycho first. It's written into your files only when you ask, after a list of every change, and it can be undone.
-- **On Windows,** a small player can sit on the desktop, and the media keys work. The macOS version has neither yet.
+- **Desktop widget,** on Windows, is a small player in a corner of your desktop, behind your windows: what's playing, with buttons for back, pause and next. Scroll over it to change the volume, or click the cover to open Tycho. It's off until you turn on **Panel on the desktop** in the tray menu. If [ROCI](https://github.com/nerdstep/roci)'s or [Tightbeam](https://github.com/nerdstep/tightbeam)'s widget is on the desktop too, they line up in the same corner.
+- **Media keys** work on Windows. The macOS version has neither the widget nor the keys yet.
+
+<img src="docs/widget.png" width="420" alt="Tycho's desktop widget: a small see-through card with a song's cover, title and artist, how far it has played, and buttons for back, pause and next">
 
 There are no streaks, scores or reminders. Not listening for a month costs nothing but a little starlight.
 
