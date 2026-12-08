@@ -1,5 +1,5 @@
 import { Button } from '@nerdstep/medina/ui/button'
-import { FlaskConical, LocateFixed, Minus, Orbit, Play, Plus, X } from 'lucide-react'
+import { LocateFixed, Minus, Orbit, Play, Plus, X } from 'lucide-react'
 import {
   memo,
   useEffect,
@@ -14,7 +14,6 @@ import {
 import { api, type Album, type Item, type Signal } from '@/api'
 import { smallCover } from '@/lib/covers'
 import { number } from '@/lib/format'
-import { pretend } from '@/lib/pretend'
 import { REGIONS, chart as layout } from '@/lib/sky'
 import { SkyCanvas } from '@/lib/skyCanvas'
 import { ago, albumBrightness, chartedOf } from '@/lib/stars'
@@ -71,8 +70,6 @@ export const StarField = memo(function StarField({
   const [tilted, setTilted] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
   /** A prototype's made-up history, to see the field full of charted stars. */
-  const [isPretend, setPretend] = useState(false)
-  const shown = useMemo(() => (isPretend ? pretend(chart, sky) : sky), [isPretend, chart, sky])
 
   // Both can be gone once the library changes.
   const hover = pointed && pointed.star < chart.stars.length ? pointed : null
@@ -90,8 +87,8 @@ export const StarField = memo(function StarField({
       picked: pickedStar,
       artist,
     }
-    canvas.show(chart, shown, marks, hidden)
-  }, [canvas, chart, shown, hidden, playing, signalled, hover?.star, chosen, pickedStar, artist])
+    canvas.show(chart, sky, marks, hidden)
+  }, [canvas, chart, sky, hidden, playing, signalled, hover?.star, chosen, pickedStar, artist])
 
   useEffect(() => {
     if (entered > 0) canvas.sweepAgain()
@@ -192,8 +189,8 @@ export const StarField = memo(function StarField({
     return theirs.length > 1 ? { name: theirs[0].album.artist, count: theirs.length } : null
   }, [chart, artist])
   const charted = useMemo(
-    () => chart.stars.filter((star) => shown.heard.has(star.track)).length,
-    [chart, shown],
+    () => chart.stars.filter((star) => sky.heard.has(star.track)).length,
+    [chart, sky],
   )
 
   return (
@@ -310,7 +307,7 @@ export const StarField = memo(function StarField({
             album={hoveredAlbum}
             track={hovered.track}
             song={hovered.song}
-            sky={shown}
+            sky={sky}
             style={{
               top: Math.max(8, Math.min(size.h - 120, hover.y - 36)),
               ...(hover.x < size.w - 300
@@ -323,7 +320,7 @@ export const StarField = memo(function StarField({
         {chosenAlbum && (
           <ChosenCard
             album={chosenAlbum}
-            sky={shown}
+            sky={sky}
             onOpen={() => onOpen(chosenAlbum.id)}
             onClose={() => setChosen(null)}
           />
@@ -352,24 +349,6 @@ export const StarField = memo(function StarField({
         )}
 
         <Legend charted={charted} total={chart.stars.length} hint={!moved} tilted={tilted} />
-
-        <div className="absolute top-3 right-3 flex items-center gap-2">
-          {isPretend && (
-            <span className="rounded-md bg-warning/15 px-2 py-1 text-xs text-warning">
-              Made-up history, only on screen
-            </span>
-          )}
-          <Button
-            variant="outline"
-            size="sm"
-            aria-pressed={isPretend}
-            className="aria-pressed:border-warning/60 aria-pressed:text-warning"
-            onClick={() => setPretend(!isPretend)}
-          >
-            <FlaskConical />
-            Pretend history
-          </Button>
-        </div>
 
         <div className="absolute right-3 bottom-3 flex flex-col rounded-lg border bg-background/80 p-0.5 backdrop-blur-sm">
           <IconButton icon={Plus} label="Zoom in" size="icon-sm" onClick={() => zoom(1.6)} />

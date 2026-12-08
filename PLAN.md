@@ -211,7 +211,6 @@ A button next to the zoom buttons, or T, leans the chart back into a galaxy. The
 - **The same controls everywhere:** dragging moves it, and right-dragging, or dragging with Shift, leans it back and turns it, as in Google Earth. The near side follows the mouse, dragging up leans it back as far as edge-on, and dragging down brings it back flat. The arrow keys move it, and with Shift lean and turn it.
 - **Left alone for 4 seconds, it drifts round,** about once in two and a half minutes, 30 times a second. That's about 6% of one core. It holds still while the mouse is on a star or an album is picked, so nothing slides away from under it.
 - **The marks for a picked album and today's signal** go around its stars wherever they are, at any angle.
-- **For now, a "Pretend history" button** makes up a year of listening on screen, without saving it, to judge what it looks like with many charted stars. It goes before Tycho is public.
 
 ### Updates and releases
 
