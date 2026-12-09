@@ -304,21 +304,25 @@ pub fn artist_key(name: &str) -> String {
     format!("artist|{}", names::key(name))
 }
 
-/// How MusicBrainz spells an artist, which goes into the gap about their spellings: the
-/// suggestion, if it knows them, with the spellings in the tags as the alternatives.
-fn spelled(gap: &mut Gap, answers: &[Answer]) {
-    let Some(answer) = answers.iter().find(|answer| answer.site == Site::MusicBrainz) else {
+/// How the sites spell an artist, which goes into the gap about their spellings: the first that
+/// knows them gives the suggestion, with the spellings in the tags as the alternatives. Until one
+/// does, the next site can still be asked.
+fn spelled(gap: &mut Gap, answers: &[Answer], sites: &[Site]) {
+    if answers.is_empty() {
         return;
-    };
-    gap.can_look_up = false;
-    gap.found = vec![answer.clone()];
-    let Some(name) = answer.known.as_ref().map(|known| known.artist.clone()) else { return };
+    }
+    gap.found = answers.to_vec();
+    let known = answers.iter().find_map(|answer| Some((answer.site, answer.known.as_ref()?)));
+    let unasked = |site: &Site| !answers.iter().any(|answer| answer.site == *site);
+    gap.can_look_up = known.is_none() && sites.iter().any(unasked);
+    let Some((site, known)) = known else { return };
+    let name = known.artist.clone();
     let suggested = gap.suggestion.take().unwrap_or_default();
     let others = std::iter::once(suggested).chain(gap.alternatives.drain(..));
     gap.alternatives = others.filter(|other| *other != name).collect();
     gap.changes = gap.changes_with(&name);
     gap.suggestion = Some(name);
-    gap.source = "musicbrainz";
+    gap.source = source_of(site);
 }
 
 /// What an album's lookups are kept by. It stays when its year is fixed, and goes when its artist
@@ -1277,7 +1281,7 @@ fn spellings(library: &Library, looked: &Looked) -> Vec<Gap> {
             alternatives: counts.iter().skip(1).map(|(name, _)| (*name).to_owned()).collect(),
             suggestion: Some(best),
             open: true,
-            can_look_up: looked.sites.contains(&Site::MusicBrainz),
+            can_look_up: !looked.sites.is_empty(),
             found: Vec::new(),
             changes,
             all,
@@ -1286,7 +1290,7 @@ fn spellings(library: &Library, looked: &Looked) -> Vec<Gap> {
         });
         let answers = looked.answers.get(&artist_key(key_of)).map_or(&[][..], Vec::as_slice);
         if let Some(gap) = found.last_mut() {
-            spelled(gap, answers);
+            spelled(gap, answers, &looked.sites);
         }
     }
     found
@@ -1589,6 +1593,38 @@ mod tests {
         let library = library(&songs);
         let gap = gaps(&library, &HashSet::new(), &Looked::default()).remove(0);
         assert_eq!(gap.about(&library, None), "Year of Album");
+    }
+
+    #[test]
+    fn discogs_spells_an_artist_musicbrainz_doesnt_know() {
+        let songs = ["a/1.mp3 | Loot Pack | A | 1999 | a", "b/1.mp3 | Lootpack | B | 1999 | b"];
+        let library = library(&songs);
+        let spelling = |answers: Vec<Answer>| {
+            let looked = Looked {
+                answers: HashMap::from([(artist_key("Loot Pack"), answers)]),
+                sites: vec![Site::MusicBrainz, Site::Discogs],
+            };
+            gaps_of(&library, &looked).into_iter().find(|g| g.kind == Kind::Spellings).unwrap()
+        };
+        let unknown = Answer { site: Site::MusicBrainz, known: None };
+        // MusicBrainz doesn't know them, so Discogs can still be asked.
+        assert!(spelling(vec![unknown.clone()]).can_look_up);
+        let known = Known {
+            site: Site::Discogs,
+            title: "Lootpack".into(),
+            artist: "Lootpack".into(),
+            year: None,
+            id: "artists/2".into(),
+            matched: None,
+            listed: Vec::new(),
+        };
+        let gap = spelling(vec![unknown, Answer { site: Site::Discogs, known: Some(known) }]);
+        assert_eq!((gap.suggestion.as_deref(), gap.source), (Some("Lootpack"), "discogs"));
+        assert_eq!(
+            (gap.alternatives.clone(), gap.can_look_up),
+            (vec!["Loot Pack".to_owned()], false)
+        );
+        assert_eq!(gap.found.len(), 2);
     }
 
     #[test]

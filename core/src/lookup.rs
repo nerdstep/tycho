@@ -62,8 +62,9 @@ impl Site {
             // "masters/123" in its API is "master/123" on its site.
             Self::Discogs => {
                 let (kind, number) = id.split_once('/')?;
-                let kind =
-                    kind.strip_suffix('s').filter(|kind| ["master", "release"].contains(kind))?;
+                let kind = kind
+                    .strip_suffix('s')
+                    .filter(|kind| ["master", "release", "artist"].contains(kind))?;
                 plain(number).then(|| format!("https://www.discogs.com/{kind}/{number}"))
             }
         }
@@ -453,7 +454,8 @@ mod tests {
             "https://www.discogs.com/master/96114"
         );
         assert_eq!(page(Site::Discogs, "releases/5").unwrap(), "https://www.discogs.com/release/5");
-        assert_eq!(page(Site::Discogs, "artists/5"), None);
+        assert_eq!(page(Site::Discogs, "artists/5").unwrap(), "https://www.discogs.com/artist/5");
+        assert_eq!(page(Site::Discogs, "labels/5"), None);
         assert_eq!(
             page(Site::MusicBrainz, "release-group/a-1").unwrap(),
             "https://musicbrainz.org/release-group/a-1"

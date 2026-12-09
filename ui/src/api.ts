@@ -245,6 +245,8 @@ export const api = {
   lookForChanges: () => invoke<void>('look_for_changes'),
   /** In Explorer. */
   showFile: (path: string) => invoke<void>('show_file', { path }),
+  /** A song's file, in Explorer or Finder. */
+  showSong: (song: number) => invoke<void>('show_song', { song }),
 
   /** Today's, or null if it was answered. */
   getSignal: () => invoke<Signal | null>('get_signal'),

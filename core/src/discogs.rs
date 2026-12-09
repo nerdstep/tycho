@@ -63,6 +63,47 @@ pub fn album(
     Ok(None)
 }
 
+/// How an artist spells their name, if Discogs knows them by it, give or take its case,
+/// punctuation or a "The": "Lootpack" for "Loot Pack".
+pub fn artist(token: &str, name: &str) -> Result<Option<Known>> {
+    let query = [("type", "artist"), ("q", name), ("per_page", "10")];
+    let body = lookup::get(Site::Discogs, &format!("{API}/database/search"), &query, Some(token))?;
+    spelled(&body, name)
+}
+
+#[derive(Deserialize)]
+struct Artists {
+    #[serde(default)]
+    results: Vec<FoundArtist>,
+}
+
+#[derive(Deserialize)]
+struct FoundArtist {
+    id: u64,
+    #[serde(default)]
+    title: String,
+}
+
+/// Of the artists found, the first with the same name, as Discogs spells it, without the number
+/// it tells artists of one name apart by.
+fn spelled(body: &str, name: &str) -> Result<Option<Known>> {
+    let found: Artists = serde_json::from_str(body).context("Discogs answered with nonsense")?;
+    let key = names::key(name);
+    let artist = found.results.into_iter().find_map(|artist| {
+        let spelled = artist_of(&[Artist { name: artist.title, join: String::new() }]);
+        (names::key(&spelled) == key).then_some((artist.id, spelled))
+    });
+    Ok(artist.map(|(id, spelled)| Known {
+        site: Site::Discogs,
+        title: spelled.clone(),
+        artist: spelled,
+        year: None,
+        id: format!("artists/{id}"),
+        matched: None,
+        listed: Vec::new(),
+    }))
+}
+
 /// Whether Discogs takes the token, with one small search.
 pub fn check(token: &str) -> Result<()> {
     let query = [("q", "tycho"), ("per_page", "1")];
@@ -371,6 +412,20 @@ mod tests {
         )
         .unwrap();
         assert_eq!(artist_of(&artists), "Noisia & Mefjus, Hybris");
+    }
+
+    #[test]
+    fn an_artist_is_spelled_as_discogs_has_them() {
+        let body = r#"{"results": [
+            {"id": 1, "title": "Loot", "type": "artist"},
+            {"id": 2, "title": "Lootpack", "type": "artist"},
+            {"id": 3, "title": "Loot Pack (2)", "type": "artist"}
+        ]}"#;
+        let known = spelled(body, "Loot Pack").unwrap().unwrap();
+        assert_eq!((known.artist.as_str(), known.id.as_str()), ("Lootpack", "artists/2"));
+        let numbered = r#"{"results": [{"id": 9, "title": "Atmos (2)"}]}"#;
+        assert_eq!(spelled(numbered, "atmos").unwrap().unwrap().artist, "Atmos");
+        assert_eq!(spelled(body, "Someone Else").unwrap(), None);
     }
 
     #[test]

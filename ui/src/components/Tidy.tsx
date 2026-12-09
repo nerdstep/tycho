@@ -197,6 +197,7 @@ export function TidyPage({
           onSearch={(on) => run(() => api.searchFor(gap.key, on))}
           onAddDiscogs={() => setAddingDiscogs({ key: gap.key })}
           onShowFound={(site) => run(() => api.showFound(gap.key, site))}
+          onShowSong={(song) => run(() => api.showSong(song))}
           onOpen={onOpen}
           isSaving={saving}
           onAccept={(value) => {
@@ -311,6 +312,7 @@ function Question({
   onSearch,
   onAddDiscogs,
   onShowFound,
+  onShowSong,
   onOpen,
   onAccept,
   onSkip,
@@ -335,6 +337,8 @@ function Question({
   onSearch: (on: 'discogs' | 'web') => void
   onAddDiscogs: () => void
   onShowFound: (site: Site) => void
+  /** Shows a song's file in its folder. */
+  onShowSong: (song: number) => void
   onOpen: (album: number) => void
   onAccept: (value: string | null) => void
   onSkip: () => void
@@ -367,6 +371,7 @@ function Question({
     setTyping(false)
   }
   const songs = new Set(gap.changes.map((change) => change.song)).size
+  const firstSong = gap.changes[0]?.song ?? (album ? album.songs[0]?.id : undefined)
   /** Nothing to take until a lookup finds it, which only some questions ask for. */
   const waits = !gap.open && gap.changes.length === 0
 
@@ -402,6 +407,12 @@ function Question({
           <li key={line}>{line}</li>
         ))}
       </ul>
+      {/* To see for oneself what a file is, and what other programs say about it. */}
+      {firstSong !== undefined && (
+        <p className="mt-1.5 text-[13px] text-muted-foreground">
+          <TextButton onClick={() => onShowSong(firstSong)}>Show in folder</TextButton>
+        </p>
+      )}
       <Found answers={gap.found} used={gap.source} onShow={onShowFound} />
       {gap.canLookUp &&
         (isLooking ? (

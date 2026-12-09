@@ -200,11 +200,31 @@ pub fn look_up(tycho: State<'_, Tycho>, key: String) -> Result<TidyView, String>
         anyhow::ensure!(tycho.lookups.allowed(), "Looking things up online isn’t allowed.");
         let gap = the(&tycho, &key)?;
         if gap.can_look_up && gap.kind == Kind::Spellings {
-            // How the artist spells their name, which only MusicBrainz is asked.
+            // How the artist spells their name, at each site in turn until one knows them.
             let name = gap.suggestion.clone().context("No artist")?;
-            let known = lookup::artist(&name)?;
-            let answer = Answer { site: Site::MusicBrainz, known };
-            tycho.lookups.found().entry(tidy::artist_key(&name)).or_default().push(answer);
+            let key = tidy::artist_key(&name);
+            for site in tycho.lookups.sites() {
+                let asked = tycho
+                    .lookups
+                    .found()
+                    .get(&key)
+                    .is_some_and(|answers| answers.iter().any(|answer| answer.site == site));
+                if asked {
+                    continue;
+                }
+                let known = match site {
+                    Site::MusicBrainz => lookup::artist(&name)?,
+                    Site::Discogs => {
+                        let token = tycho.lookups.discogs().context("Discogs has no token.")?;
+                        discogs::artist(&token, &name)?
+                    }
+                };
+                let is_known = known.is_some();
+                tycho.lookups.found().entry(key.clone()).or_default().push(Answer { site, known });
+                if is_known {
+                    break;
+                }
+            }
         } else if gap.can_look_up {
             let album = album_of(&tycho, &gap)?;
             let artist = album.artist.as_deref();
