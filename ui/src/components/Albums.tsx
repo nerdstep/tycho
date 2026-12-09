@@ -10,7 +10,7 @@ import { isResting } from '@/lib/verdicts'
 import { SignalCard } from './SignalCard'
 import { GRID, Tile } from './Tile'
 
-type Show = 'all' | 'uncharted' | 'fading' | 'resting' | 'retired' | 'small'
+type Show = 'all' | 'uncharted' | 'fading' | 'resting' | 'retired' | 'small' | 'coverless'
 type Sort = 'artist' | 'year'
 
 const SHOW: [Show, string][] = [
@@ -20,9 +20,10 @@ const SHOW: [Show, string][] = [
   ['resting', 'Resting'],
   ['retired', 'Retired'],
   ['small', 'Small covers'],
+  ['coverless', 'No cover'],
 ]
 /** Only there while some album has such a track, or such a cover. */
-const SOMETIMES: Show[] = ['resting', 'retired', 'small']
+const SOMETIMES: Show[] = ['resting', 'retired', 'small', 'coverless']
 /** A cover smaller than this, by its shorter side, is a small one: less than the player shows. */
 const SMALL_COVER = 500
 const SORT: [Sort, string][] = [
@@ -86,8 +87,10 @@ export const Albums = memo(function Albums({
       retired: (album: Album) => album.songs.some((song) => song.retired),
       small: (album: Album) => {
         const side = sides?.get(album.id)
-        return side !== undefined && (side === null || side < SMALL_COVER)
+        return typeof side === 'number' && side < SMALL_COVER
       },
+      // Known to have none, rather than not measured yet.
+      coverless: (album: Album) => sides?.get(album.id) === null,
     }
   }, [sky, sides])
   const options = useMemo(
