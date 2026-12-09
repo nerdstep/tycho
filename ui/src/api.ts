@@ -151,6 +151,18 @@ export interface Offered extends Size {
   site: Site
 }
 
+/** How large an album's cover is, by the shorter of its sides, or null if it has none. */
+export interface Side {
+  album: number
+  side: number | null
+}
+
+/** An album's cover: how large it is, and whether it's one picked in Tycho, and applied. */
+export interface CoverOf {
+  size: Size | null
+  picked: 'kept' | 'applied' | null
+}
+
 /** An album's cover now, and those the sites have. See src-tauri/src/cover_art.rs. */
 export interface CoversView {
   /** The one it has, or the one picked for it. */
@@ -307,6 +319,8 @@ export const api = {
   /** At MusicBrainz, and at Discogs with a token, once that's allowed. */
   lookUp: (key: string) => invoke<Tidy>('look_up', { key }),
   findCovers: (album: number) => invoke<CoversView>('find_covers', { album }),
+  coverSides: () => invoke<Side[]>('cover_sides'),
+  coverOf: (album: number) => invoke<CoverOf>('cover_of', { album }),
   chooseCover: (album: number, site: Site) => invoke<void>('choose_cover', { album, site }),
   /** Opens the page of what a site found for a gap. */
   showFound: (key: string, site: Site) => invoke<void>('show_found', { key, site }),

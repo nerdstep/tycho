@@ -27,6 +27,10 @@ const LARGE: u32 = 640;
 /// And for the panel, which makes it smaller itself.
 const TINY: u32 = 132;
 const QUALITY: u8 = 82;
+/// The largest a picked cover is, as it goes into every music file of an album: sharp in the
+/// player on a sharp screen, and about 150 KB a song, where 1200 px was about 470 KB.
+const PICKED: u32 = 800;
+const PICKED_QUALITY: u8 = 88;
 /// How many songs of a folder are asked. The rest is unlikely to know more.
 const ASKED: usize = 3;
 
@@ -55,20 +59,37 @@ impl Covers {
 
     /// A small JPEG for an album with these files, or `None` if there's no cover.
     pub fn small(&self, files: &[&Path]) -> Result<Option<Vec<u8>>> {
+        Ok(self.kept(files)?.0)
+    }
+
+    /// How large an album's cover is, as it was before it was made small: the shorter of its
+    /// sides, or `None` if there's no cover. It's kept with the small one.
+    pub fn side(&self, files: &[&Path]) -> Result<Option<u32>> {
+        Ok(self.kept(files)?.1)
+    }
+
+    /// The small cover and how large it was, made once and kept.
+    fn kept(&self, files: &[&Path]) -> Result<(Option<Vec<u8>>, Option<u32>)> {
         let chosen = self.picked(files);
-        let kept = self.folder.join(format!("{}.jpg", name(files, chosen.as_deref())));
-        if let Ok(jpeg) = fs::read(&kept) {
+        let name = name(files, chosen.as_deref());
+        let kept = self.folder.join(format!("{name}.jpg"));
+        let sized = self.folder.join(format!("{name}.side"));
+        // One kept before sizes were, is made again.
+        if let (Ok(jpeg), Ok(side)) = (fs::read(&kept), fs::read_to_string(&sized)) {
             // An empty one says that there's none.
-            return Ok(Some(jpeg).filter(|jpeg| !jpeg.is_empty()));
+            return Ok((Some(jpeg).filter(|jpeg| !jpeg.is_empty()), side.trim().parse().ok()));
         }
         let cover = chosen.as_deref().and_then(picture).or_else(|| find(files));
+        let side = cover.as_ref().map(|cover| cover.width().min(cover.height()));
         let jpeg = cover.map(|cover| square(cover, SMALL)).transpose()?;
         fs::create_dir_all(&self.folder)?;
-        // Under another name until it's complete.
+        // Under another name until it's complete, the size first.
+        let side_text = side.map(|side| side.to_string()).unwrap_or_default();
+        fs::write(&sized, side_text)?;
         let partial = kept.with_extension("partial");
         fs::write(&partial, jpeg.as_deref().unwrap_or_default())?;
         fs::rename(&partial, &kept)?;
-        Ok(jpeg)
+        Ok((jpeg, side))
     }
 
     /// A larger JPEG for a song. Its own cover comes first, as the songs of a compilation can
@@ -93,12 +114,19 @@ impl Covers {
 /// it was.
 pub fn as_jpeg(picture: &[u8]) -> Result<Vec<u8>> {
     let reader = ImageReader::new(Cursor::new(picture)).with_guessed_format()?;
-    if reader.format() == Some(image::ImageFormat::Jpeg) {
+    let is_jpeg = reader.format() == Some(image::ImageFormat::Jpeg);
+    let cover = reader.decode().context("the cover isn't a picture")?;
+    let fits = cover.width().max(cover.height()) <= PICKED;
+    if is_jpeg && fits {
         return Ok(picture.to_vec());
     }
+    let cover = match fits {
+        true => cover,
+        false => cover.resize(PICKED, PICKED, FilterType::Lanczos3),
+    };
     let mut jpeg = Vec::new();
-    JpegEncoder::new_with_quality(&mut jpeg, 92)
-        .encode_image(&reader.decode().context("the cover isn't a picture")?.to_rgb8())
+    JpegEncoder::new_with_quality(&mut jpeg, PICKED_QUALITY)
+        .encode_image(&cover.to_rgb8())
         .context("making it a JPEG failed")?;
     Ok(jpeg)
 }
@@ -286,7 +314,8 @@ mod tests {
         assert_eq!(size(&small), (SMALL, SMALL));
         assert_eq!(size(&covers.large(&song, &[&song]).unwrap().unwrap()), (LARGE, LARGE));
         assert_eq!(covers.small(&[&song]).unwrap().unwrap(), small);
-        assert_eq!(fs::read_dir(kept.path()).unwrap().count(), 1);
+        // The small cover, and how large it was.
+        assert_eq!(fs::read_dir(kept.path()).unwrap().count(), 2);
     }
 
     #[test]
@@ -309,6 +338,30 @@ mod tests {
     }
 
     #[test]
+    fn a_picked_cover_is_at_most_800_px() {
+        let mut png = Vec::new();
+        DynamicImage::new_rgb8(1200, 1200)
+            .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        assert_eq!(size(&as_jpeg(&png).unwrap()), (PICKED, PICKED));
+        let small = square(DynamicImage::new_rgb8(500, 500), 500).unwrap();
+        assert_eq!(as_jpeg(&small).unwrap(), small);
+    }
+
+    #[test]
+    fn how_large_a_cover_was_is_kept() {
+        let folder = tempfile::tempdir().unwrap();
+        let song = folder.path().join("a.mp3");
+        fs::write(&song, "no picture").unwrap();
+        let kept = tempfile::tempdir().unwrap();
+        let covers = Covers::new(kept.path().into());
+        assert_eq!(covers.side(&[&song]).unwrap(), None);
+        picture(&folder.path().join("cover.jpg"), 300, 280);
+        assert_eq!(covers.side(&[&song]).unwrap(), Some(280));
+        assert_eq!(covers.side(&[&song]).unwrap(), Some(280));
+    }
+
+    #[test]
     fn a_missing_cover_is_remembered() {
         let folder = tempfile::tempdir().unwrap();
         let song = folder.path().join("a.mp3");
@@ -317,7 +370,8 @@ mod tests {
         let kept = tempfile::tempdir().unwrap();
         let covers = Covers::new(kept.path().into());
         assert_eq!(covers.small(&[&song]).unwrap(), None);
-        assert_eq!(fs::read_dir(kept.path()).unwrap().count(), 1);
+        // The small cover, and how large it was.
+        assert_eq!(fs::read_dir(kept.path()).unwrap().count(), 2);
         assert_eq!(covers.small(&[&song]).unwrap(), None);
     }
 

@@ -162,6 +162,27 @@ export function useSearch(query: string, library: Library | null) {
   return isSearch ? matches : null
 }
 
+/**
+ * How large each album's cover is, by the shorter of its sides, or null where there's none.
+ * Asked again whenever the library changes, as a picked cover changes it. The first time, this
+ * can take a while, as each album's cover is measured as its small one is made.
+ */
+export function useCoverSides(library: Library | null) {
+  const [sides, setSides] = useState<Map<number, number | null> | null>(null)
+  const refresh = useCallback(
+    () =>
+      api.coverSides().then(
+        (found) => setSides(new Map(found.map(({ album, side }) => [album, side]))),
+        () => setSides(null),
+      ),
+    [],
+  )
+  useEffect(() => {
+    if (library) void refresh()
+  }, [library, refresh])
+  return sides
+}
+
 /** The gaps in the tags and what was fixed, looked at again whenever the library changes. */
 export function useTidy(library: Library | null, onError: (e: string) => void) {
   const [tidy, setTidy] = useState<Tidy>({

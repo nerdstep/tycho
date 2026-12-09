@@ -166,6 +166,8 @@ pub fn run() {
             tidy::show_found,
             cover_art::find_covers,
             cover_art::choose_cover,
+            cover_art::cover_sides,
+            cover_art::cover_of,
             updates::get_updates,
             updates::set_auto_updates,
             updates::check_for_updates,

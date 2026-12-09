@@ -145,7 +145,8 @@ export function CoverFinder({
             {found.offers.length > 0 && (
               <p className="mt-4 text-[13px] text-muted-foreground">
                 The one you pick shows in Tycho right away. Applying it in Tidy up writes it into
-                the album’s files, and as cover.jpg next to them.
+                the album’s files, and as cover.jpg next to them. One larger than 800 px is made 800
+                px first, which adds about 150 KB to each song.
               </p>
             )}
           </>

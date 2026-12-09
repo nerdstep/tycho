@@ -81,6 +81,73 @@ pub fn find_covers(tycho: State<'_, Tycho>, album: i64) -> Result<CoversView, St
     find().map_err(|e| format!("{e:#}"))
 }
 
+/// How large an album's cover is, by the shorter of its sides, or `None` if it has none.
+#[derive(Serialize)]
+pub struct Side {
+    album: i64,
+    side: Option<u32>,
+}
+
+/// How large every album's cover is, for the albums that have small ones. Each is measured as
+/// its small cover is made, once, so after the first time this only reads what was kept.
+#[tauri::command(async)]
+pub fn cover_sides(tycho: State<'_, Tycho>) -> Result<Vec<Side>, String> {
+    let albums: Vec<(i64, Vec<PathBuf>)> = {
+        let library = tycho.library();
+        let albums = library.albums().iter().filter(|album| !album.loose);
+        albums
+            .map(|album| {
+                (album.id, library.songs_of(album).map(|song| song.path.clone()).collect())
+            })
+            .collect()
+    };
+    let sides = albums.into_iter().filter_map(|(album, files)| {
+        let files: Vec<&Path> = files.iter().map(PathBuf::as_path).collect();
+        let side = tycho.covers.side(&files).ok()?;
+        Some(Side { album, side })
+    });
+    Ok(sides.collect())
+}
+
+/// Whether a cover someone picked for an album is only in Tycho so far, or in its files.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Picked {
+    Kept,
+    Applied,
+}
+
+/// An album's cover: how large it is, and whether it's one someone picked.
+#[derive(Serialize)]
+pub struct CoverOf {
+    size: Option<Size>,
+    picked: Option<Picked>,
+}
+
+#[tauri::command(async)]
+pub fn cover_of(tycho: State<'_, Tycho>, album: i64) -> Result<CoverOf, String> {
+    let find = || -> Result<CoverOf> {
+        let files = files(&tycho, album)?;
+        let paths: Vec<&Path> = files.iter().map(PathBuf::as_path).collect();
+        let size = match tycho.covers.picked(&paths) {
+            Some(picked) => tycho_core::measure_file(&picked),
+            None => tycho_core::measure(&paths).map(|cover| (cover.width, cover.height)),
+        };
+        let fixes = tycho.open_db()?.fixes()?;
+        let fixes: Vec<_> = fixes
+            .iter()
+            .filter(|fix| fix.field == Field::Cover && files.contains(&fix.path))
+            .collect();
+        let picked = match fixes.is_empty() {
+            true => None,
+            false if fixes.iter().all(|fix| fix.applied_at.is_some()) => Some(Picked::Applied),
+            false => Some(Picked::Kept),
+        };
+        Ok(CoverOf { size: size.map(|(width, height)| Size { width, height }), picked })
+    };
+    find().map_err(|e| format!("{e:#}"))
+}
+
 /// A cover a site has for an album, as found, to show before it's picked.
 pub fn offer(tycho: &Tycho, album: i64, site: &str) -> Option<(Vec<u8>, &'static str)> {
     let key = tidy::asked(tycho, album).ok()?.key;

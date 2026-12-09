@@ -1,8 +1,8 @@
 import { Button } from '@nerdstep/medina/ui/button'
 import { ArrowLeft, ListPlus, ListStart, Play } from 'lucide-react'
-import { Fragment, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 
-import { api, type Album } from '@/api'
+import { api, type Album, type CoverOf } from '@/api'
 import { largeCover } from '@/lib/covers'
 import { count, span } from '@/lib/format'
 import { chartedOf } from '@/lib/stars'
@@ -14,6 +14,15 @@ import { CoverFinder } from './CoverFinder'
 import { SongRow } from './SongRow'
 import { TextButton } from './TextButton'
 import { VerdictMenu } from './Verdicts'
+
+/** "Cover 301 × 301", and whether it's one that was picked: "picked, not applied yet". */
+function about({ size, picked }: CoverOf) {
+  if (!size) return 'No cover'
+  const sized = `Cover ${size.width} × ${size.height}`
+  if (picked === 'applied') return `${sized}, picked and applied`
+  if (picked === 'kept') return `${sized}, picked, not applied yet`
+  return sized
+}
 
 export function AlbumPage({
   album,
@@ -45,6 +54,18 @@ export function AlbumPage({
   const discs = new Set(album.songs.map((song) => song.disc))
   const facts = [album.year, count(album.songs.length, 'track'), span(duration)]
   const [isFinding, setFinding] = useState(false)
+  // Asked again when the album changes, as it does when a cover is picked or applied.
+  const [cover, setCover] = useState<CoverOf | null>(null)
+  useEffect(() => {
+    let isCurrent = true
+    api.coverOf(album.id).then(
+      (found) => isCurrent && setCover(found),
+      () => isCurrent && setCover(null),
+    )
+    return () => {
+      isCurrent = false
+    }
+  }, [album])
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-3 pt-1 pb-6 wide:px-5">
@@ -83,8 +104,11 @@ export function AlbumPage({
                 : `${charted} charted.`}
             {retired > 0 && ` ${retired} retired.`}
           </p>
-          <p className="mt-0.5 text-[13px] text-muted-foreground">
-            <TextButton onClick={() => setFinding(true)}>Find a larger cover</TextButton>
+          <p className="mt-0.5 text-[13px] text-muted-foreground tabular-nums">
+            {cover && <>{about(cover)} · </>}
+            <TextButton onClick={() => setFinding(true)}>
+              {cover && !cover.size ? 'Find a cover' : 'Find a larger cover'}
+            </TextButton>
           </p>
           <div className="mt-3.5 flex flex-wrap gap-2">
             <Button size="lg" className="px-3.5" onClick={() => run(() => api.play(ids))}>
