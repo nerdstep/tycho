@@ -34,6 +34,31 @@ impl Listed {
         let written = words.map(|word| format!("{} ({word} {featured})", self.title));
         written.into_iter().find(|whole| is_cut(cut, whole))
     }
+
+    /// Its own title, with those it features, for a title cut inside brackets that goes on
+    /// another way here: "Kors (Skit) (feat. Se Left Crowd)" for "Kors (Feat. Se Left Crowd) (Sk".
+    /// Only when the two are the same before their brackets.
+    pub fn instead(&self, cut: &str) -> Option<String> {
+        let before = |title: &str| names::key(title.split(['(', '[']).next().unwrap_or_default());
+        let ours = before(cut);
+        if !is_open(cut) || ours.is_empty() || before(&self.title) != ours {
+            return None;
+        }
+        Some(match &self.featured {
+            Some(featured) if !names::key(&self.title).contains(&names::key(featured)) => {
+                format!("{} (feat. {featured})", self.title)
+            }
+            _ => self.title.clone(),
+        })
+    }
+}
+
+/// A title cut inside brackets, without them: "Wenn Wir Kommen (Feat. Baba Sa" is "Wenn Wir
+/// Kommen", and "Kors (Feat. Se Left Crowd) (Sk" is "Kors (Feat. Se Left Crowd)".
+pub fn without_cut(title: &str) -> Option<String> {
+    let at = title.rfind(['(', '['])?;
+    let kept = title[..at].trim_end();
+    (!kept.is_empty() && !title[at..].contains([')', ']'])).then(|| kept.to_owned())
 }
 
 /// One of someone's songs, as it's compared with a track list, in the album's order.
@@ -169,6 +194,14 @@ mod tests {
             "Ersguterjunge (feat. Baba Saad & Bushido)"
         ));
         assert!(!is_cut("Ersguterjunge", "Ersguterjunge (feat. Baba Saad)"));
+        assert_eq!(
+            without_cut("Wenn Wir Kommen (Feat. Baba Sa").as_deref(),
+            Some("Wenn Wir Kommen")
+        );
+        let skit = without_cut("Kors (Feat. Se Left Crowd) (Sk");
+        assert_eq!(skit.as_deref(), Some("Kors (Feat. Se Left Crowd)"));
+        assert_eq!(without_cut("Closed (Mix)"), None);
+        assert_eq!(without_cut("(Feat. Someone Who Has A Long N"), None);
         // Cut before a space, which was taken off.
         let gangbang = "Gangbang (feat. Baba Saad and Bushido)";
         assert!(is_cut("Gangbang (Feat. Baba Saad and", gangbang));
@@ -210,6 +243,18 @@ mod tests {
         let songs = ours(&[(Some("Hoffnung Stirbt Zuletzt (Feat."), 0)]);
         assert_eq!(pair(&songs, &theirs), [Some(0)]);
         assert_eq!(fit(&songs, &theirs), (1, true));
+    }
+
+    #[test]
+    fn a_title_that_goes_on_another_way_is_taken_instead() {
+        let mut skit = listed(&[("Kors (Skit)", 0)]).remove(0);
+        skit.featured = Some("Se Left Crowd".into());
+        let cut = "Kors (Feat. Se Left Crowd) (Sk";
+        assert_eq!(skit.whole(cut), None);
+        assert_eq!(skit.instead(cut).as_deref(), Some("Kors (Skit) (feat. Se Left Crowd)"));
+        // Another song, or a title that wasn't cut inside brackets.
+        assert_eq!(skit.instead("Korsika (Feat. Se Left Crowd) ("), None);
+        assert_eq!(skit.instead("Kors Kors Kors Kors Kors Kors K"), None);
     }
 
     #[test]

@@ -1323,11 +1323,14 @@ fn cut_titles(album: i64, songs: &[&Song], online: &Online) -> Option<Gap> {
         return None;
     }
     let mut changes = Vec::new();
-    let (mut listed, mut filed) = (0, 0);
+    let (mut listed, mut filed, mut renamed, mut stripped) = (0, 0, 0, 0);
     for &at in &long {
         let song = songs[at];
         let Some(title) = song.tags.title.as_deref() else { continue };
-        if let Some(whole) = online.listing[at].and_then(|entry| entry.whole(title)) {
+        let entry = online.listing[at];
+        // The whole title, or else the site's own for the song, or else the title without the
+        // brackets it was cut inside, as half a guest's name says nothing.
+        if let Some(whole) = entry.and_then(|entry| entry.whole(title)) {
             changes.push(change(song, Field::Title, Some(whole)));
             listed += 1;
         } else if let Some(whole) =
@@ -1335,6 +1338,12 @@ fn cut_titles(album: i64, songs: &[&Song], online: &Online) -> Option<Gap> {
         {
             changes.push(change(song, Field::Title, Some(whole)));
             filed += 1;
+        } else if let Some(theirs) = entry.and_then(|entry| entry.instead(title)) {
+            changes.push(change(song, Field::Title, Some(theirs)));
+            renamed += 1;
+        } else if let Some(kept) = track_list::without_cut(title) {
+            changes.push(change(song, Field::Title, Some(kept)));
+            stripped += 1;
         }
     }
     let mut evidence = vec![format!(
@@ -1350,11 +1359,30 @@ fn cut_titles(album: i64, songs: &[&Song], online: &Online) -> Option<Gap> {
     evidence.extend(online.says(listed, long.len()).map(|says| {
         says.replace("lists them.", "lists them whole.").replace("lists it.", "lists it whole.")
     }));
+    if let Some(site) = online.site.filter(|_| renamed > 0) {
+        evidence.push(format!(
+            "{} has {} another way, which {} instead.",
+            site.name(),
+            plural(renamed, "title", "titles"),
+            if renamed == 1 { "goes" } else { "go" }
+        ));
+    }
     if changes.is_empty() && !opened {
         return None;
     }
     let can_look_up = listed + filed < long.len() && online.can_ask;
-    if changes.is_empty() && !can_look_up {
+    if stripped > 0 {
+        let (they, were) =
+            if stripped == 1 { ("it loses", "it was") } else { ("they lose", "they were") };
+        let titles = plural(stripped, "title", "titles");
+        evidence.push(if can_look_up {
+            format!(
+                "Unless a lookup finds the rest of {titles}, {they} the brackets {were} cut inside."
+            )
+        } else {
+            format!("Nothing has the rest of {titles}, so {they} the brackets {were} cut inside.")
+        });
+    } else if changes.is_empty() && !can_look_up {
         evidence.push("Nothing that was asked online lists them whole.".to_owned());
     }
     let about = long.iter().map(|at| change(songs[*at], Field::Title, None)).collect();
@@ -1365,7 +1393,11 @@ fn cut_titles(album: i64, songs: &[&Song], online: &Online) -> Option<Gap> {
         about,
         can_look_up,
         changes,
-        source: if listed > 0 { online.source() } else { "file" },
+        source: match (listed + renamed, filed) {
+            (1.., _) => online.source(),
+            (0, 1..) => "file",
+            _ => "title",
+        },
     };
     Some(gap.asked(album))
 }
@@ -2059,7 +2091,7 @@ mod tests {
         assert_eq!(gap.source, "file");
 
         // Without the rest in its file name, one cut inside brackets is asked about anyway, and
-        // looked up when it comes up.
+        // looked up when it comes up. Until then, it can lose the brackets it was cut inside.
         let bare = [
             "x/a.mp3 | A | X | 2000 | Ewige Nacht (Feat. Azad Chaker",
             "x/b.mp3 | A | X | 2000 | Two",
@@ -2067,7 +2099,8 @@ mod tests {
         let library = minutes(&bare);
         let asked = gaps_of(&library, &Looked::default());
         let asked = asked.iter().find(|gap| gap.kind == Kind::CutTitles).unwrap();
-        assert!(asked.can_look_up && asked.changes.is_empty());
+        assert!(asked.can_look_up);
+        assert_eq!(afters(asked, Field::Title), [Some("Ewige Nacht")]);
 
         let looked =
             listing(&library, &[("A", "Ewige Nacht (feat. Azad Chaker & Bo)"), ("A", "Two")]);
@@ -2076,12 +2109,20 @@ mod tests {
         assert_eq!(afters(gap, Field::Title), [Some("Ewige Nacht (feat. Azad Chaker & Bo)")]);
         assert_eq!((gap.source, gap.key.clone()), ("musicbrainz", asked.key.clone()));
 
-        // When nothing lists it whole, it says so, and can be skipped.
+        // When nothing lists it whole, it says so, and the brackets go.
         let looked = listing(&library, &[("A", "Something Else"), ("A", "Two")]);
         let gaps = gaps_of(&library, &looked);
         let gap = gaps.iter().find(|gap| gap.kind == Kind::CutTitles).unwrap();
-        assert!(!gap.can_look_up && gap.changes.is_empty());
-        assert!(gap.evidence.iter().any(|line| line.contains("Nothing that was asked")));
+        assert!(!gap.can_look_up);
+        assert_eq!((afters(gap, Field::Title), gap.source), (vec![Some("Ewige Nacht")], "title"));
+        assert!(gap.evidence.iter().any(|line| line.contains("Nothing has the rest of 1 title")));
+
+        // Or the site's own title goes instead, when it goes on another way.
+        let looked = listing(&library, &[("A", "Ewige Nacht (Remix)"), ("A", "Two")]);
+        let gaps = gaps_of(&library, &looked);
+        let gap = gaps.iter().find(|gap| gap.kind == Kind::CutTitles).unwrap();
+        assert_eq!(afters(gap, Field::Title), [Some("Ewige Nacht (Remix)")]);
+        assert!(gap.evidence.iter().any(|line| line.contains("has 1 title another way")));
 
         // A few of that length without brackets are only asked about once a file has the rest.
         let even = [
