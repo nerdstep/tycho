@@ -67,6 +67,9 @@ const labelOf = ({ about, value }: Decision) =>
 const said = ({ about, value }: Decision) =>
   value && !about.endsWith(value) ? `${about} is now ${value}.` : `${about} fixed.`
 
+/** How many of the genres a site files an album under are shown. */
+const GENRES_SHOWN = 4
+
 /** Whether what a site found is an artist, not an album. */
 const isArtist = (known: Known) => known.id.startsWith('artist/')
 
@@ -413,7 +416,12 @@ function Question({
           <TextButton onClick={() => onShowSong(firstSong)}>Show in folder</TextButton>
         </p>
       )}
-      <Found answers={gap.found} used={gap.source} onShow={onShowFound} />
+      <Found
+        answers={gap.found}
+        used={gap.source}
+        genres={gap.kind === 'genres'}
+        onShow={onShowFound}
+      />
       {gap.canLookUp &&
         (isLooking ? (
           <p className="mt-2 flex items-center gap-2 text-data">
@@ -1070,11 +1078,14 @@ function AddDiscogs({ onAdded, onCancel }: { onAdded: () => void; onCancel: () =
 function Found({
   answers,
   used,
+  genres,
   onShow,
 }: {
   answers: Answer[]
   /** Where the suggestion came from. */
   used: string
+  /** Whether it's about the genre, so each says what it files the album under. */
+  genres: boolean
   onShow: (site: Site) => void
 }) {
   if (answers.length === 0) return null
@@ -1106,7 +1117,13 @@ function Found({
                       </span>
                     )}
                   </p>
-                  {isArtist(known) ? null : known.year === null ? (
+                  {genres ? (
+                    <p className="truncate text-[13px] text-muted-foreground">
+                      {known.genres.length > 0
+                        ? known.genres.slice(0, GENRES_SHOWN).join(', ')
+                        : 'Not what it’s filed under'}
+                    </p>
+                  ) : isArtist(known) ? null : known.year === null ? (
                     <p className="text-[13px] text-muted-foreground">Not when it came out</p>
                   ) : (
                     matched &&

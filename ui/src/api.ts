@@ -140,6 +140,8 @@ export interface Known {
   id: string
   /** How many of the album's songs are on it, when it was found by its songs. */
   matched: { songs: number; of: number } | null
+  /** The genres it's filed under, the broadest or most agreed on first. */
+  genres: string[]
 }
 
 /** What one site said about an album. */

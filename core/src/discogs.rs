@@ -101,6 +101,7 @@ fn spelled(body: &str, name: &str) -> Result<Option<Known>> {
         id: format!("artists/{id}"),
         matched: None,
         listed: Vec::new(),
+        genres: Vec::new(),
     }))
 }
 
@@ -168,6 +169,8 @@ fn judge(
         matched: (!theirs.is_empty() && !songs.is_empty())
             .then_some(Matched { songs: matched, of: songs.len() }),
         listed: songs_of,
+        // Its broad genres, then its styles within them.
+        genres: record.genres.into_iter().chain(record.styles).collect(),
     })
 }
 
@@ -276,6 +279,12 @@ struct Record {
     artists: Vec<Artist>,
     #[serde(default)]
     tracklist: Vec<Track>,
+    /// Broad ones, such as "Electronic".
+    #[serde(default)]
+    genres: Vec<String>,
+    /// Narrow ones, such as "Dubstep".
+    #[serde(default)]
+    styles: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -373,6 +382,7 @@ mod tests {
     #[test]
     fn its_songs_are_its_track_list() {
         let json = r#"{"title": "Set", "year": 2001, "artists": [{"name": "Various"}],
+            "genres": ["Electronic"], "styles": ["Goa Trance", "Psy-Trance"],
             "tracklist": [
                 {"type_": "heading", "title": "CD1", "position": ""},
                 {"type_": "track", "position": "1-01", "title": "Gnocchi", "duration": "7:05",
@@ -395,6 +405,7 @@ mod tests {
                 (2, 1, "Mars", "Various Artists", None),
             ]
         );
+        assert_eq!(known.genres, ["Electronic", "Goa Trance", "Psy-Trance"]);
     }
 
     #[test]

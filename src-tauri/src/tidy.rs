@@ -240,7 +240,7 @@ pub fn look_up(tycho: State<'_, Tycho>, key: String) -> Result<TidyView, String>
                 let known = match site {
                     Site::MusicBrainz => match lookup::album(artist, &album.title)? {
                         Some(mut known) => {
-                            known.listed = lookup::track_list(&known, &album.ours())?;
+                            lookup::releases_of(&mut known, &album.ours())?;
                             Some(known)
                         }
                         None => None,
