@@ -648,7 +648,7 @@ function Fixed({
         <h2 id="fixed" className="text-lg">
           Fixed
           <span className="ml-2 font-sans text-sm text-muted-foreground">
-            {count(fixes, 'tag')}, {applied === 0 ? 'none' : number(applied)} in your files
+            {count(fixes, 'tag')}, {applied === 0 ? 'none' : number(applied)} applied
           </span>
         </h2>
         <div className="flex gap-1">
@@ -680,10 +680,10 @@ function Fixed({
                 <span className="block text-[13px] text-muted-foreground tabular-nums">
                   {count(decision.fixes, 'tag')} ·{' '}
                   {inFiles
-                    ? 'in your files'
+                    ? 'applied'
                     : decision.applied > 0
-                      ? `${number(decision.applied)} in your files`
-                      : 'in Tycho'}{' '}
+                      ? `${number(decision.applied)} of ${number(decision.fixes)} applied`
+                      : 'not applied yet'}{' '}
                   · {ago(decision.at, sky.now)}
                 </span>
               </span>
@@ -701,7 +701,7 @@ function Fixed({
       </ul>
       {(hidden > 0 || (isAll && done.length > DONE_SHOWN)) && (
         <Button variant="ghost" size="sm" className="mt-1.5" onClick={() => setAll(!isAll)}>
-          {isAll ? 'Show fewer' : `Show ${number(hidden)} more in your files`}
+          {isAll ? 'Show fewer' : `Show ${number(hidden)} more applied`}
         </Button>
       )}
 
