@@ -31,6 +31,7 @@ import {
   useSignal,
   useSongs,
   useTidy,
+  useCoverSides,
   useUpdates,
 } from './lib/state'
 import { cn } from './lib/utils'
@@ -42,6 +43,7 @@ export function App() {
   const songs = useSongs()
   const signal = useSignal(library, setFailed)
   const [tidy, refreshTidy] = useTidy(library, setFailed)
+  const sides = useCoverSides(library)
   const [updates, refreshUpdates] = useUpdates(setFailed)
   const [tidying, setTidying] = useState(false)
   const [query, setQuery] = useState('')
@@ -229,6 +231,7 @@ export function App() {
                   sky={sky}
                   playing={songs.current}
                   hidden={view !== 'albums' || tidying || album !== undefined || matches !== null}
+                  sides={sides}
                   onOpen={open}
                 />
                 <StarField
@@ -282,8 +285,13 @@ export function App() {
                             ? 'Star field'
                             : 'Albums'
                     }
+                    lookups={tidy.lookups}
                     onBack={() => setOpened(null)}
                     onArtist={find}
+                    onAllowLookups={async () => {
+                      await api.allowLookups(true)
+                      await refreshTidy()
+                    }}
                   />
                 )}
               </>

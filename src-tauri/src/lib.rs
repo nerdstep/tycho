@@ -1,3 +1,4 @@
+mod cover_art;
 mod covers;
 mod desktop;
 mod library;
@@ -163,6 +164,10 @@ pub fn run() {
             tidy::search_for,
             tidy::open_discogs_tokens,
             tidy::show_found,
+            cover_art::find_covers,
+            cover_art::choose_cover,
+            cover_art::cover_sides,
+            cover_art::cover_of,
             updates::get_updates,
             updates::set_auto_updates,
             updates::check_for_updates,
@@ -178,13 +183,15 @@ pub fn run() {
             let db = open_db(&folder)?;
             app.manage(updates::new(&folder, is_test));
             let library = Library::new(db.songs()?);
+            let covers = Covers::new(folder.join("covers"));
+            covers.choose(tidy::chosen_covers(&db)?);
             let settings: Settings = store::load(&folder.join(SETTINGS));
             let handle = app.handle().clone();
             let deck = Deck::start(db, settings.volume, move |change| {
                 player::changed(&handle, change);
             })?;
             app.manage(Tycho {
-                covers: Covers::new(folder.join("covers")),
+                covers,
                 folder,
                 library: RwLock::new(library),
                 scans: Default::default(),

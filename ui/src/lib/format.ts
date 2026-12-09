@@ -14,6 +14,19 @@ export function span(ms: number) {
 
 export const number = (value: number) => value.toLocaleString('en-US')
 
+/** Like "485 KB" or "5.8 MB". */
+export function bytes(value: number) {
+  const units = ['bytes', 'KB', 'MB', 'GB']
+  let size = Math.abs(value)
+  let unit = 0
+  while (size >= 1000 && unit < units.length - 1) {
+    size /= 1000
+    unit += 1
+  }
+  const shown = unit === 0 || size >= 100 ? Math.round(size) : Math.round(size * 10) / 10
+  return `${number(shown)} ${units[unit]}`
+}
+
 /** Like "1 track" or "1,200 tracks". */
 export const count = (value: number, what: string) =>
   `${number(value)} ${what}${value === 1 ? '' : 's'}`

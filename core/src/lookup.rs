@@ -182,6 +182,20 @@ pub(crate) fn get(
     query: &[(&str, &str)],
     token: Option<&str>,
 ) -> Result<String> {
+    match fetch(site, url, query, token, "application/json")? {
+        Some(body) => Ok(String::from_utf8(body).context("an answer wasn't text")?),
+        None => anyhow::bail!("{} answered with an error (404)", site.name()),
+    }
+}
+
+/// The same for anything, such as a picture, or nothing when the site doesn't have it.
+pub(crate) fn fetch(
+    site: Site,
+    url: &str,
+    query: &[(&str, &str)],
+    token: Option<&str>,
+    accept: &str,
+) -> Result<Option<Vec<u8>>> {
     let agent: ureq::Agent =
         ureq::Agent::config_builder().http_status_as_error(false).build().into();
     let name = site.name();
@@ -190,14 +204,15 @@ pub(crate) fn get(
         let mut request = agent
             .get(url)
             .header("User-Agent", asking_as())
-            .header("Accept", "application/json")
+            .header("Accept", accept)
             .query_pairs(query.iter().copied());
         if let Some(token) = token {
             request = request.header("Authorization", format!("Discogs token={token}"));
         }
         let mut answer = request.call().with_context(|| format!("{name} couldn't be reached"))?;
         match answer.status().as_u16() {
-            200 => return Ok(answer.body_mut().read_to_string()?),
+            200 => return Ok(Some(answer.body_mut().read_to_vec()?)),
+            404 => return Ok(None),
             // MusicBrainz says it with 503, Discogs with 429.
             429 | 503 if tries < TRIES => {
                 let asked = answer.headers().get("retry-after");

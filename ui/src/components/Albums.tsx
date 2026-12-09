@@ -10,7 +10,7 @@ import { isResting } from '@/lib/verdicts'
 import { SignalCard } from './SignalCard'
 import { GRID, Tile } from './Tile'
 
-type Show = 'all' | 'uncharted' | 'fading' | 'resting' | 'retired'
+type Show = 'all' | 'uncharted' | 'fading' | 'resting' | 'retired' | 'small' | 'coverless'
 type Sort = 'artist' | 'year'
 
 const SHOW: [Show, string][] = [
@@ -19,9 +19,13 @@ const SHOW: [Show, string][] = [
   ['fading', 'Fading'],
   ['resting', 'Resting'],
   ['retired', 'Retired'],
+  ['small', 'Small covers'],
+  ['coverless', 'No cover'],
 ]
-/** Only there while some album has such a track. */
-const SOMETIMES: Show[] = ['resting', 'retired']
+/** Only there while some album has such a track, or such a cover. */
+const SOMETIMES: Show[] = ['resting', 'retired', 'small', 'coverless']
+/** A cover smaller than this, by its shorter side, is a small one: less than the player shows. */
+const SMALL_COVER = 500
 const SORT: [Sort, string][] = [
   ['artist', 'By artist'],
   ['year', 'By year'],
@@ -47,10 +51,13 @@ export const Albums = memo(function Albums({
   sky,
   playing,
   hidden,
+  sides,
   onOpen,
 }: {
   /** By artist and year. */
   albums: Album[]
+  /** How large each album's cover is, once that's known: null for none. */
+  sides: Map<number, number | null> | null
   signal: Signal | null
   /** The player offers the signal while nothing plays, so a wide window needn't here. */
   signalInPlayer: boolean
@@ -78,8 +85,14 @@ export const Albums = memo(function Albums({
       fading: (album: Album) => isKept(album) && isFading(album, sky.heard, sky.now),
       resting: (album: Album) => album.songs.some((song) => isResting(song, sky.now)),
       retired: (album: Album) => album.songs.some((song) => song.retired),
+      small: (album: Album) => {
+        const side = sides?.get(album.id)
+        return typeof side === 'number' && side < SMALL_COVER
+      },
+      // Known to have none, rather than not measured yet.
+      coverless: (album: Album) => sides?.get(album.id) === null,
     }
-  }, [sky])
+  }, [sky, sides])
   const options = useMemo(
     () => SHOW.filter(([option]) => !SOMETIMES.includes(option) || albums.some(fits[option])),
     [albums, fits],

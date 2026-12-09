@@ -31,6 +31,7 @@ tycho-cli history            The last plays
 tycho-cli stats              How much of the collection is charted
 tycho-cli issues             Files whose tags could use some attention
 tycho-cli gaps               What Tycho would ask to tidy, and what it suggests
+tycho-cli covers             How large the albums' covers are, and where they're from
 tycho-cli lookup <a> | <b>   What MusicBrainz knows of album <b> by artist <a>
 
 --volume <0-100> sets how loud it starts. Keys while playing:
@@ -82,6 +83,7 @@ fn run() -> Result<()> {
         "stats" => stats(&open(&folder)?),
         "issues" => issues(&open(&folder)?),
         "gaps" => gaps(&open(&folder)?),
+        "covers" => covers(&open(&folder)?),
         "lookup" => {
             let (artist, album) = words.split_once('|').context("Say \"artist | album\".")?;
             let artist = Some(artist.trim()).filter(|artist| !artist.is_empty());
@@ -300,6 +302,39 @@ fn stats(db: &Db) -> Result<()> {
     let share = 100.0 * f64::from(totals.charted) / f64::from(totals.tracks.max(1));
     println!("{} charted ({share:.1}%)", totals.charted);
     println!("{} plays, {:.1} hours listened", totals.plays, hours(totals.listened_ms));
+    Ok(())
+}
+
+/// How many albums have a cover of each size, by its shorter side, and where they're from.
+fn covers(db: &Db) -> Result<()> {
+    let library = Library::new(db.songs()?);
+    let bands = [300, 500, 700, 1000, u32::MAX];
+    let mut by_band = vec![(0, 0); bands.len()];
+    let mut none = 0;
+    let albums = library.albums().iter().filter(|album| !album.loose);
+    for album in albums {
+        let songs: Vec<&Song> = library.songs_of(album).collect();
+        let files: Vec<&Path> = songs.iter().map(|song| song.path.as_path()).collect();
+        match tycho_core::measure(&files) {
+            Some(cover) => {
+                let side = cover.width.min(cover.height);
+                let band = bands.iter().position(|top| side < *top).unwrap_or(bands.len() - 1);
+                let (in_files, pictures) = &mut by_band[band];
+                *(if cover.is_picture { pictures } else { in_files }) += 1;
+            }
+            None => none += 1,
+        }
+    }
+    println!("{none} albums without a cover");
+    let mut from = 0;
+    for (top, (in_files, pictures)) in bands.iter().zip(by_band) {
+        let range = match *top {
+            u32::MAX => format!("{from} px or more"),
+            top => format!("{from}-{} px", top - 1),
+        };
+        println!("{range:>14}: {in_files} in their files, {pictures} as pictures next to them");
+        from = *top;
+    }
     Ok(())
 }
 

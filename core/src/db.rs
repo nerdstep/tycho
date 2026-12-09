@@ -558,14 +558,18 @@ impl Db {
         for change in changes {
             let path = text(&change.path)?;
             let column = change.field.name();
-            // What the file itself says, whatever was fixed before.
-            let before: Option<String> = tx
-                .query_row(
+            // What the file itself says, whatever was fixed before. A cover isn't kept here, so
+            // what it was is kept as it's applied.
+            let before: Option<String> = if change.field == Field::Cover {
+                None
+            } else {
+                tx.query_row(
                     &format!("SELECT CAST({column} AS TEXT) FROM files WHERE path = ?1"),
                     [path],
                     |r| r.get(0),
                 )
-                .unwrap_or(None);
+                .unwrap_or(None)
+            };
             tx.execute(
                 "UPDATE fixes SET undone_at = ?3
                  WHERE path = ?1 AND field = ?2 AND undone_at IS NULL",
@@ -594,6 +598,13 @@ impl Db {
     /// Undoes these fixes.
     pub fn undo(&mut self, ids: &[i64]) -> Result<()> {
         self.each(ids, "UPDATE fixes SET undone_at = ?2 WHERE id = ?1")
+    }
+
+    /// What a fix's file said before it, kept as it's applied: where the cover it replaces is
+    /// kept, or none if it had none.
+    pub fn set_before(&self, id: i64, before: Option<&str>) -> Result<()> {
+        self.0.execute("UPDATE fixes SET before = ?2 WHERE id = ?1", params![id, before])?;
+        Ok(())
     }
 
     /// Says these fixes were written into their files.
