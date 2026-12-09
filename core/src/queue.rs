@@ -1,6 +1,6 @@
 //! What was played, what plays, and what's up next.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 
 use crate::player::Item;
 
@@ -74,6 +74,11 @@ impl Queue {
 
     pub fn remove(&mut self, id: u64) {
         self.next.retain(|item| item.id != id);
+    }
+
+    /// Takes these tracks out of what's up next.
+    pub fn leave_out(&mut self, tracks: &HashSet<i64>) {
+        self.next.retain(|item| !tracks.contains(&item.track));
     }
 
     pub fn clear(&mut self) {
@@ -161,6 +166,19 @@ mod tests {
         queue.clear();
         assert_eq!(state(&queue), (Some(2), vec![]));
         assert!(!queue.is_endless());
+    }
+
+    #[test]
+    fn tracks_can_be_left_out() {
+        let mut queue = Queue::default();
+        let mut items = items([1, 2, 3, 4]);
+        for item in &mut items {
+            item.track = (item.id % 2) as i64;
+        }
+        queue.play(items, false);
+        queue.leave_out(&HashSet::from([1]));
+        // The current one is the player's to skip.
+        assert_eq!(state(&queue), (Some(1), vec![2, 4]));
     }
 
     #[test]

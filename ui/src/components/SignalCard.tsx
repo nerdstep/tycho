@@ -5,6 +5,7 @@ import { api, type Album } from '@/api'
 import { smallCover } from '@/lib/covers'
 import { useRun, type Sky } from '@/lib/state'
 import { cn } from '@/lib/utils'
+import { toPlay } from '@/lib/verdicts'
 
 import { Cover } from './Cover'
 import { IconButton } from './IconButton'
@@ -52,7 +53,7 @@ export function SignalCard({
         <Button
           variant="outline"
           className="px-2 wide:px-3"
-          onClick={() => run(() => api.play(album.songs.map((song) => song.id)))}
+          onClick={() => run(() => api.play(toPlay(album.songs)))}
         >
           <Play className="fill-current" />
           Play

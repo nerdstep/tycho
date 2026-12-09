@@ -7,9 +7,11 @@ import { largeCover } from '@/lib/covers'
 import { count, span } from '@/lib/format'
 import { chartedOf } from '@/lib/stars'
 import { useRun, type Sky } from '@/lib/state'
+import { playFrom, toPlay } from '@/lib/verdicts'
 
 import { Cover } from './Cover'
 import { SongRow } from './SongRow'
+import { VerdictMenu } from './Verdicts'
 
 export function AlbumPage({
   album,
@@ -29,7 +31,8 @@ export function AlbumPage({
   onArtist: (artist: string) => void
 }) {
   const run = useRun()
-  const ids = album.songs.map((song) => song.id)
+  const ids = toPlay(album.songs)
+  const retired = album.songs.filter((song) => song.retired).length
   const charted = chartedOf(album, sky.heard)
   const duration = album.songs.reduce((sum, song) => sum + song.durationMs, 0)
   const discs = new Set(album.songs.map((song) => song.disc))
@@ -51,6 +54,7 @@ export function AlbumPage({
           album={album}
           sky={sky}
           playing={playing}
+          isRetired={retired === album.songs.length}
           className="w-28 shrink-0 wide:w-48"
         />
         <div className="min-w-0 select-text">
@@ -69,6 +73,7 @@ export function AlbumPage({
               : charted === album.songs.length
                 ? 'All charted.'
                 : `${charted} charted.`}
+            {retired > 0 && ` ${retired} retired.`}
           </p>
           <div className="mt-3.5 flex flex-wrap gap-2">
             <Button size="lg" className="px-3.5" onClick={() => run(() => api.play(ids))}>
@@ -93,6 +98,7 @@ export function AlbumPage({
               <ListPlus />
               Add to up next
             </Button>
+            <VerdictMenu songs={album.songs} now={sky.now} isAlbum />
           </div>
         </div>
       </div>
@@ -110,7 +116,7 @@ export function AlbumPage({
               isPlaying={song.id === playing}
               number={song.number}
               about={song.artist === album.artist ? undefined : song.artist}
-              onPlay={() => run(() => api.play(ids.slice(i)))}
+              onPlay={() => run(() => api.play(playFrom(album.songs, i)))}
             />
           </Fragment>
         ))}

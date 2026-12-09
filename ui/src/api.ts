@@ -15,6 +15,9 @@ export interface Song {
   durationMs: number
   /** When the track was last heard, or null if it's uncharted. */
   heardAt: number | null
+  /** Until when the track rests, if it was rested and not brought back. It can be over. */
+  restingUntil: number | null
+  retired: boolean
 }
 
 export interface Album {
@@ -39,6 +42,9 @@ export interface Album {
     | 'other'
   songs: Song[]
 }
+
+/** Rest or retire, or bringing back, which clears either. See "Verdicts" in PLAN.md. */
+export type Verdict = 'rest' | 'retire' | 'back'
 
 /** A file that couldn't be read. */
 export interface Failed {
@@ -224,6 +230,8 @@ export interface Updates {
 export const api = {
   getLibrary: () => invoke<Library>('get_library'),
   search: (query: string) => invoke<Matches>('search', { query }),
+  /** Rests or retires the tracks of these songs, or brings them back. */
+  judge: (songs: number[], verdict: Verdict) => invoke<void>('judge', { songs, verdict }),
   suggestFolder: () => invoke<string | null>('suggest_folder'),
   chooseFolder: () => invoke<string | null>('choose_folder'),
   addFolder: (folder: string) => invoke<void>('add_folder', { folder }),

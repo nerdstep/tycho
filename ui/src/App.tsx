@@ -10,7 +10,7 @@ import {
   WandSparkles,
   X,
 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { api, type Scan } from './api'
 import { AlbumPage } from './components/AlbumPage'
@@ -33,6 +33,7 @@ import {
   useUpdates,
 } from './lib/state'
 import { cn } from './lib/utils'
+import { inSky } from './lib/verdicts'
 
 export function App() {
   const [failed, setFailed] = useState<string | null>(null)
@@ -55,6 +56,11 @@ export function App() {
   /** Counts the times someone asked for a scan, which the star field answers with a sonar. */
   const [sonar, setSonar] = useState(0)
   const search = useRef<HTMLInputElement>(null)
+  /** Retired songs leave the star field. */
+  const inTheSky = useMemo(
+    () => library?.albums.flatMap((album) => inSky(album) ?? []) ?? [],
+    [library],
+  )
 
   const run = useCallback((act: () => Promise<unknown>) => {
     setFailed(null)
@@ -225,7 +231,7 @@ export function App() {
                   onOpen={open}
                 />
                 <StarField
-                  albums={library.albums}
+                  albums={inTheSky}
                   sky={sky}
                   signal={signal}
                   current={songs.current}

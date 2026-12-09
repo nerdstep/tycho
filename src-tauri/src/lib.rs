@@ -125,6 +125,7 @@ pub fn run() {
             pulse::set_pulse,
             library::get_library,
             library::search,
+            library::judge,
             library::suggest_folder,
             library::choose_folder,
             library::add_folder,

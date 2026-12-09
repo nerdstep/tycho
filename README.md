@@ -21,6 +21,7 @@ Give it the folders your music is in. It plays MP3, AAC, FLAC and Ogg Vorbis fil
 - **Today's signal** offers one forgotten album a day and says why: "From 2008. Uncharted. You have 3 more by them." Play it, swap it or ignore it. It never sends a notification.
 - **The star field** shows your whole collection as a sky: the oldest music in the middle, the newest at the rim, and each family of genres in its own region.
 - **Shuffle** plays uncharted tracks first.
+- **Rest or retire** a track or an album you don't want to hear for a while, or at all. Tycho leaves it out of shuffle and the signal, and never touches the file.
 - **Tidy up** finds what's missing or misspelled in your tags, such as an album without a year or an artist spelled two ways, and asks one question at a time with a suggested answer. A fix is kept in Tycho first. It's written into your files only when you ask, after a list of every change, and it can be undone.
 - **Desktop widget,** on Windows, is a small player in a corner of your desktop, behind your windows: what's playing, with buttons for back, pause and next. Scroll over it to change the volume, or click the cover to open Tycho. It's off until you turn on **Desktop widget** in the tray menu. If [ROCI](https://github.com/nerdstep/roci)'s or [Tightbeam](https://github.com/nerdstep/tightbeam)'s widget is on the desktop too, they line up in the same corner.
 - **Media keys** work on Windows. The macOS version has neither the widget nor the keys yet.

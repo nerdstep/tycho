@@ -20,7 +20,7 @@ mod tags;
 pub mod tidy;
 
 pub use covers::Covers;
-pub use db::{Db, Ended, Fix, From, PastPlay, Song, Totals, now};
+pub use db::{Db, Ended, Fix, From, PastPlay, REST_MS, Song, Totals, Verdict, now};
 pub use deck::{Change, Deck, State};
 pub use library::{Album, Library, Matches};
 pub use queue::Queue;
