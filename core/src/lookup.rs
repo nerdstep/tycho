@@ -13,9 +13,13 @@ use std::{
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::names;
+use crate::{
+    names,
+    track_list::{self, Listed, Ours},
+};
 
 const SEARCH: &str = "https://musicbrainz.org/ws/2/release-group";
+const RELEASES: &str = "https://musicbrainz.org/ws/2/release";
 const ARTISTS: &str = "https://musicbrainz.org/ws/2/artist";
 
 /// What Tycho calls itself when it asks, which MusicBrainz wants from every program.
@@ -58,8 +62,9 @@ impl Site {
             // "masters/123" in its API is "master/123" on its site.
             Self::Discogs => {
                 let (kind, number) = id.split_once('/')?;
-                let kind =
-                    kind.strip_suffix('s').filter(|kind| ["master", "release"].contains(kind))?;
+                let kind = kind
+                    .strip_suffix('s')
+                    .filter(|kind| ["master", "release", "artist"].contains(kind))?;
                 plain(number).then(|| format!("https://www.discogs.com/{kind}/{number}"))
             }
         }
@@ -94,6 +99,11 @@ pub struct Known {
     pub id: String,
     /// How many of the album's songs are on it, when it was found by its songs.
     pub matched: Option<Matched>,
+    /// Its songs, in order, if the site lists them.
+    #[serde(skip)]
+    pub listed: Vec<Listed>,
+    /// The genres it's filed under, the broadest or most agreed on first.
+    pub genres: Vec<String>,
 }
 
 /// How many of someone's songs are on an album found online.
@@ -276,7 +286,131 @@ fn best(body: &str, artist: Option<&str>, title: &str) -> Result<Option<Known>> 
         title: group.title,
         id: format!("release-group/{}", group.id),
         matched: None,
+        listed: Vec::new(),
+        genres: Vec::new(),
     }))
+}
+
+/// What an album MusicBrainz knows has on its releases: the track list of whichever fits the songs
+/// best, the one most of them pair up with, and of those one with as many songs; and the genres
+/// it's filed under.
+pub fn releases_of(known: &mut Known, ours: &[Ours]) -> Result<()> {
+    let Some(group) = known.id.strip_prefix("release-group/") else { return Ok(()) };
+    let inc = "recordings artist-credits release-groups genres";
+    let query = [("release-group", group), ("inc", inc), ("limit", "25")];
+    (known.listed, known.genres) =
+        releases(&get(Site::MusicBrainz, RELEASES, &query, None)?, ours)?;
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct Releases {
+    #[serde(default)]
+    releases: Vec<Release>,
+}
+
+#[derive(Deserialize)]
+struct Release {
+    #[serde(default)]
+    media: Vec<Medium>,
+    #[serde(rename = "release-group")]
+    group: Option<GroupGenres>,
+}
+
+#[derive(Deserialize)]
+struct GroupGenres {
+    #[serde(default)]
+    genres: Vec<Genre>,
+}
+
+#[derive(Deserialize)]
+struct Genre {
+    name: String,
+    #[serde(default)]
+    count: u32,
+}
+
+#[derive(Deserialize)]
+struct Medium {
+    #[serde(default)]
+    position: u32,
+    #[serde(default)]
+    tracks: Vec<ListedTrack>,
+}
+
+#[derive(Deserialize)]
+struct ListedTrack {
+    #[serde(default)]
+    position: u32,
+    title: String,
+    #[serde(default)]
+    length: Option<u64>,
+    #[serde(rename = "artist-credit", default)]
+    credit: Vec<JoinedCredit>,
+}
+
+#[derive(Deserialize)]
+struct JoinedCredit {
+    name: String,
+    #[serde(default)]
+    joinphrase: String,
+}
+
+/// Those a credit features: everyone after "feat." or "ft.", as they're joined.
+fn featured(credit: &[JoinedCredit]) -> Option<String> {
+    let at = credit.iter().position(|c| {
+        let join = c.joinphrase.to_lowercase();
+        join.contains("feat") || join.contains("ft.")
+    })?;
+    let rest = &credit[at + 1..];
+    let joined: String = rest.iter().map(|c| format!("{}{}", c.name, c.joinphrase)).collect();
+    Some(joined.trim().to_owned()).filter(|joined| !joined.is_empty())
+}
+
+/// Of the releases, the track list that fits the songs best, and the album's genres, the ones
+/// most people filed it under first.
+fn releases(body: &str, ours: &[Ours]) -> Result<(Vec<Listed>, Vec<String>)> {
+    let mut found: Releases =
+        serde_json::from_str(body).context("MusicBrainz answered with nonsense")?;
+    // Every release has its album's genres.
+    let mut genres = found
+        .releases
+        .iter_mut()
+        .find_map(|release| release.group.take())
+        .map(|group| group.genres)
+        .unwrap_or_default();
+    genres.retain(|genre| genre.count > 0);
+    // Stable, so a tie stays in MusicBrainz's order.
+    genres.sort_by_key(|genre| std::cmp::Reverse(genre.count));
+    let genres = genres.into_iter().map(|genre| genre.name).collect();
+    let lists = found.releases.into_iter().map(|release| {
+        let tracks = release.media.into_iter().flat_map(|medium| {
+            let disc = medium.position.max(1);
+            medium.tracks.into_iter().map(move |track| Listed {
+                disc,
+                number: track.position,
+                artist: track
+                    .credit
+                    .iter()
+                    .map(|c| format!("{}{}", c.name, c.joinphrase))
+                    .collect(),
+                featured: featured(&track.credit),
+                title: track.title,
+                duration_ms: track.length.filter(|ms| *ms > 0),
+            })
+        });
+        tracks.collect::<Vec<Listed>>()
+    });
+    // The first of the best, as MusicBrainz lists the most usual release first.
+    let mut best: Option<((usize, bool), Vec<Listed>)> = None;
+    for listed in lists {
+        let fits = track_list::fit(ours, &listed);
+        if best.as_ref().is_none_or(|(most, _)| fits > *most) {
+            best = Some((fits, listed));
+        }
+    }
+    let listed = best.filter(|((paired, _), _)| *paired > 0).map(|(_, listed)| listed);
+    Ok((listed.unwrap_or_default(), genres))
 }
 
 /// How an artist spells their name, if MusicBrainz knows them by it, give or take its case,
@@ -317,6 +451,8 @@ fn spelled(body: &str, name: &str) -> Result<Option<Known>> {
         year: None,
         id: format!("artist/{}", artist.id),
         matched: None,
+        listed: Vec::new(),
+        genres: Vec::new(),
     }))
 }
 
@@ -354,7 +490,8 @@ mod tests {
             "https://www.discogs.com/master/96114"
         );
         assert_eq!(page(Site::Discogs, "releases/5").unwrap(), "https://www.discogs.com/release/5");
-        assert_eq!(page(Site::Discogs, "artists/5"), None);
+        assert_eq!(page(Site::Discogs, "artists/5").unwrap(), "https://www.discogs.com/artist/5");
+        assert_eq!(page(Site::Discogs, "labels/5"), None);
         assert_eq!(
             page(Site::MusicBrainz, "release-group/a-1").unwrap(),
             "https://musicbrainz.org/release-group/a-1"
@@ -378,6 +515,46 @@ mod tests {
         let the = r#"{"artists": [{"id": "z", "score": 100, "name": "The White Stripes"}]}"#;
         assert_eq!(spelled(the, "White Stripes").unwrap().unwrap().artist, "The White Stripes");
         assert_eq!(spelled(body, "Someone Else").unwrap(), None);
+    }
+
+    #[test]
+    fn the_release_that_fits_the_songs_gives_the_track_list() {
+        // A single, and the album with its songs on two discs.
+        let body = r#"{"releases": [
+            {"media": [{"position": 1, "tracks": [
+                {"position": 1, "title": "Machine Gun", "length": 320000,
+                 "artist-credit": [{"name": "Noisia", "joinphrase": ""}]}]}]},
+            {"media": [
+                {"position": 1, "tracks": [
+                    {"position": 1, "title": "Machine Gun", "length": 320000,
+                     "artist-credit": [{"name": "Noisia", "joinphrase": " feat. "},
+                                       {"name": "Someone", "joinphrase": ""}]}]},
+                {"position": 2, "tracks": [
+                    {"position": 1, "title": "Split the Atom", "length": null}]}]}
+        ]}"#;
+        let ours = [
+            Ours { title: Some("Machine Gun"), duration_ms: 320_000 },
+            Ours { title: Some("Split The Atom"), duration_ms: 290_000 },
+        ];
+        let (listed, genres) = releases(body, &ours).unwrap();
+        assert_eq!(listed.len(), 2);
+        assert!(genres.is_empty());
+        assert_eq!(listed[0].artist, "Noisia feat. Someone");
+        assert_eq!(listed[0].featured.as_deref(), Some("Someone"));
+        assert_eq!((listed[1].disc, listed[1].number, listed[1].duration_ms), (2, 1, None));
+        assert!(releases(r#"{"releases": []}"#, &ours).unwrap().0.is_empty());
+    }
+
+    #[test]
+    fn an_albums_genres_are_the_most_agreed_on_first() {
+        let body = r#"{"releases": [{"media": [], "release-group": {"genres": [
+            {"name": "electro", "count": 3},
+            {"name": "house", "count": 20},
+            {"name": "french", "count": 0}
+        ]}}]}"#;
+        let (listed, genres) = releases(body, &[]).unwrap();
+        assert!(listed.is_empty());
+        assert_eq!(genres, ["house", "electro"]);
     }
 
     #[test]

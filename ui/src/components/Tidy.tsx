@@ -1,9 +1,19 @@
 import { Button } from '@nerdstep/medina/ui/button'
 import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from '@nerdstep/medina/ui/dropdown-menu'
+import {
   ArrowLeft,
   ArrowRight,
   Check,
+  Ellipsis,
   ExternalLink,
+  EyeOff,
   FileCheck,
   Globe,
   HardDriveDownload,
@@ -33,6 +43,7 @@ import { useRun, type Places, type Sky } from '@/lib/state'
 import { cn } from '@/lib/utils'
 
 import { Cover } from './Cover'
+import { IconButton } from './IconButton'
 
 /** What each kind of gap is called, for people. */
 const KINDS: Record<Gap['kind'], string> = {
@@ -42,6 +53,11 @@ const KINDS: Record<Gap['kind'], string> = {
   years: 'Years disagree',
   noTitles: 'No titles',
   numberedTitles: 'Numbers in titles',
+  cutTitles: 'Titles cut short',
+  albumInArtist: 'Album name in the artist tag',
+  cutAlbum: 'Album name cut short',
+  albumFile: 'Album in one file',
+  guests: 'Guests written another way',
   genres: 'Genres disagree',
   noNumbers: 'No track numbers',
 }
@@ -51,14 +67,30 @@ const labelOf = ({ about, value }: Decision) =>
   value && !about.endsWith(value) ? `${about}: ${value}` : about
 
 /** What a decision did, as a sentence: "Year of Cross is now 1993." */
-const said = ({ about, value }: Decision) =>
-  value && !about.endsWith(value) ? `${about} is now ${value}.` : `${about} fixed.`
+const said = ({ about, value, leftOut }: Decision) =>
+  leftOut > 0
+    ? `${about} left out.`
+    : value && !about.endsWith(value)
+      ? `${about} is now ${value}.`
+      : `${about} fixed.`
+
+/** How many of the genres a site files an album under are shown. */
+const GENRES_SHOWN = 4
 
 /** Whether what a site found is an artist, not an album. */
 const isArtist = (known: Known) => known.id.startsWith('artist/')
 
 /** What each site is called. */
 const SITES: Record<Site, string> = { musicBrainz: 'MusicBrainz', discogs: 'Discogs' }
+
+/** How many fixes that are in the files already are listed, the latest. */
+const DONE_SHOWN = 3
+
+/** Whether a decision's fixes are all in the files, so nothing is left to do. */
+const isDone = (decision: Decision) => decision.applied === decision.fixes
+
+/** How wide the page's content is, which grows with the room it has. */
+const COLUMN = 'max-w-2xl @3xl:max-w-3xl @4xl:max-w-4xl'
 
 /** How many changes are shown before "and so many more". */
 const SHOWN = 6
@@ -81,8 +113,9 @@ export function TidyPage({
   onChange: () => void
 }) {
   const run = useRun()
-  const [gap] = tidy.gaps
-  const next = tidy.gaps.slice(1, 4)
+  const { gaps } = tidy
+  const [gap] = gaps
+  const next = gaps.slice(1, 4)
   /** What came of the last writing into files that didn't all work, until it's put away. */
   const [written, setWritten] = useState<Outcome | null>(null)
   /** That writing into files worked, for a moment. */
@@ -99,7 +132,7 @@ export function TidyPage({
   const justFixed = answered && latest && latest.at !== answered.after ? latest : null
   /** The gap being looked up online, and the one waiting for a yes to that. */
   const [looking, setLooking] = useState<string | null>(null)
-  const [asking, setAsking] = useState<string | null>(null)
+  const [asking, setAsking] = useState<{ key: string | null } | null>(null)
   /** Whether Discogs's token is being given, and for which gap, to look it up right after. */
   const [addingDiscogs, setAddingDiscogs] = useState<{ key: string | null } | null>(null)
   /** Why the last lookup didn't work, for the gap it was for. */
@@ -122,7 +155,7 @@ export function TidyPage({
   )
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-3 pt-1 pb-8 wide:px-5">
+    <div className="@container min-h-0 flex-1 overflow-y-auto px-3 pt-1 pb-8 wide:px-5">
       <button
         type="button"
         onClick={onBack}
@@ -131,18 +164,32 @@ export function TidyPage({
         <ArrowLeft className="size-4.5" />
         Library
       </button>
-      <div className="mt-2 mb-5 max-w-2xl">
-        <h1 className="text-2xl">Tidy up</h1>
+      <div className={cn(COLUMN, 'mt-2 mb-5')}>
+        <div className="flex items-center justify-between gap-2">
+          <h1 className="text-2xl">Tidy up</h1>
+          <Lookups
+            tidy={tidy}
+            onAllow={() => setAsking({ key: null })}
+            onStop={() => run(() => api.allowLookups(false).then(onChange))}
+            onAddDiscogs={() => setAddingDiscogs({ key: null })}
+            onForgetDiscogs={() => run(() => api.setDiscogs(null).then(onChange))}
+          />
+        </div>
         <p className="mt-1 text-muted-foreground">
-          {tidy.gaps.length === 0
+          {gaps.length === 0
             ? 'Nothing left to tidy.'
-            : `${count(tidy.gaps.length, 'gap')} in your tags, the ones you’d notice first at the top.`}{' '}
+            : `${count(gaps.length, 'gap')} in your tags, the ones you’d notice first at the top.`}{' '}
           Fixes show in Tycho right away, and reach your files only when you apply them.
         </p>
       </div>
 
       {gap && justFixed && (
-        <p className="mb-2 flex max-w-2xl items-center gap-1.5 text-[13px] text-muted-foreground animate-in fade-in">
+        <p
+          className={cn(
+            COLUMN,
+            'mb-2 flex items-center gap-1.5 text-[13px] text-muted-foreground animate-in fade-in',
+          )}
+        >
           <Check className="size-4 shrink-0 text-data" />
           <span className="truncate">
             {said(justFixed)}
@@ -163,11 +210,12 @@ export function TidyPage({
           discogs={tidy.discogs}
           isLooking={looking === gap.key}
           lookupFailed={failed?.key === gap.key ? failed.why : null}
-          onLookUp={() => (tidy.lookups ? lookUp(gap.key, true) : setAsking(gap.key))}
+          onLookUp={() => (tidy.lookups ? lookUp(gap.key, true) : setAsking({ key: gap.key }))}
           onLookUpByItself={() => lookUp(gap.key)}
           onSearch={(on) => run(() => api.searchFor(gap.key, on))}
           onAddDiscogs={() => setAddingDiscogs({ key: gap.key })}
           onShowFound={(site) => run(() => api.showFound(gap.key, site))}
+          onShowSong={(song) => run(() => api.showSong(song))}
           onOpen={onOpen}
           isSaving={saving}
           onAccept={(value) => {
@@ -194,13 +242,13 @@ export function TidyPage({
           }
         />
       ) : (
-        <p className="max-w-2xl rounded-xl border bg-card p-6 text-muted-foreground">
+        <p className={cn(COLUMN, 'rounded-xl border bg-card p-6 text-muted-foreground')}>
           Every gap Tycho can find is fixed or skipped. It looks again whenever your music changes.
         </p>
       )}
 
       {next.length > 0 && (
-        <section aria-labelledby="next" className="mt-6 max-w-2xl">
+        <section aria-labelledby="next" className={cn(COLUMN, 'mt-6')}>
           <h2 id="next" className="mb-2 font-sans text-[13px] text-muted-foreground">
             After this
           </h2>
@@ -219,24 +267,6 @@ export function TidyPage({
         </section>
       )}
 
-      {tidy.lookups && (
-        <p className="mt-3 max-w-2xl text-[13px] text-muted-foreground">
-          When your files don’t say, Tycho looks albums and artists up at MusicBrainz
-          {tidy.discogs && ' and Discogs'}.{' '}
-          {tidy.discogs ? (
-            <TextButton onClick={() => run(() => api.setDiscogs(null).then(onChange))}>
-              Forget Discogs
-            </TextButton>
-          ) : (
-            <TextButton onClick={() => setAddingDiscogs({ key: null })}>Ask Discogs too</TextButton>
-          )}
-          {' · '}
-          <TextButton onClick={() => run(() => api.allowLookups(false).then(onChange))}>
-            Stop that
-          </TextButton>
-        </p>
-      )}
-
       {addingDiscogs && (
         <AddDiscogs
           onAdded={() => {
@@ -252,12 +282,12 @@ export function TidyPage({
       {asking && (
         <Consent
           onAllow={() => {
-            const key = asking
+            const { key } = asking
             setAsking(null)
             run(async () => {
               await api.allowLookups(true)
               onChange()
-              lookUp(key)
+              if (key) lookUp(key)
             })
           }}
           onCancel={() => setAsking(null)}
@@ -300,6 +330,7 @@ function Question({
   onSearch,
   onAddDiscogs,
   onShowFound,
+  onShowSong,
   onOpen,
   onAccept,
   onSkip,
@@ -324,6 +355,8 @@ function Question({
   onSearch: (on: 'discogs' | 'web') => void
   onAddDiscogs: () => void
   onShowFound: (site: Site) => void
+  /** Shows a song's file in its folder. */
+  onShowSong: (song: number) => void
   onOpen: (album: number) => void
   onAccept: (value: string | null) => void
   onSkip: () => void
@@ -356,11 +389,18 @@ function Question({
     setTyping(false)
   }
   const songs = new Set(gap.changes.map((change) => change.song)).size
+  const leaves = gap.leavesOut.length
+  // The whole album in one file is the longest of its songs.
+  const longest = album?.songs.reduce((a, b) => (b.durationMs > a.durationMs ? b : a))
+  const firstSong =
+    gap.changes[0]?.song ?? (leaves > 0 ? longest?.id : album ? album.songs[0]?.id : undefined)
+  /** Nothing to take until a lookup finds it, which only some questions ask for. */
+  const waits = !gap.open && gap.changes.length === 0 && leaves === 0
 
   return (
     <section
       aria-labelledby="question"
-      className="max-w-2xl rounded-xl border bg-card p-4 wide:p-5"
+      className={cn(COLUMN, 'rounded-xl border bg-card p-4 wide:p-5')}
     >
       <p className="text-[13px] font-medium text-data">{KINDS[gap.kind]}</p>
       <h2 id="question" className="mt-1 text-xl text-balance">
@@ -389,8 +429,19 @@ function Question({
           <li key={line}>{line}</li>
         ))}
       </ul>
-      <Found answers={gap.found} used={gap.source} onShow={onShowFound} />
-      {gap.canLookUp &&
+      {/* To see for oneself what a file is, and what other programs say about it. */}
+      {firstSong !== undefined && (
+        <p className="mt-1.5 text-[13px] text-muted-foreground">
+          <TextButton onClick={() => onShowSong(firstSong)}>Show in folder</TextButton>
+        </p>
+      )}
+      <Found
+        answers={gap.found}
+        used={gap.source}
+        genres={gap.kind === 'genres'}
+        onShow={onShowFound}
+      />
+      {(gap.canLookUp || gap.canCheck !== null) &&
         (isLooking ? (
           <p className="mt-2 flex items-center gap-2 text-data">
             <LoaderCircle className="size-4 animate-spin" />
@@ -400,7 +451,11 @@ function Question({
           <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
             <Button variant="outline" size="sm" onClick={onLookUp}>
               <Globe />
-              {lookupFailed ? 'Try again' : 'Look it up online'}
+              {lookupFailed
+                ? 'Try again'
+                : gap.canLookUp || gap.canCheck === null
+                  ? 'Look it up online'
+                  : `Check ${SITES[gap.canCheck]} too`}
             </Button>
             {lookupFailed && <span className="text-warning">{lookupFailed}</span>}
           </div>
@@ -427,68 +482,94 @@ function Question({
         </div>
       )}
 
-      <div className="mt-4">
-        {typing ? (
-          <label className="block">
-            <span className="mb-1.5 block text-[13px] text-muted-foreground">
-              {isYear ? 'The year it came out' : 'Your own'}
-            </span>
-            <input
-              ref={input}
-              value={value}
-              onChange={(e) => setValue(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') accept()
-                if (e.key === 'Escape' && canCancel) {
-                  // Not also back out of Tidy up.
-                  e.stopPropagation()
-                  cancel()
-                }
-              }}
-              inputMode={isYear ? 'numeric' : 'text'}
-              placeholder={isYear ? 'Year' : ''}
-              autoComplete="off"
-              spellCheck={false}
-              className="h-10 w-full max-w-xs rounded-lg border bg-background px-3 font-heading text-lg caret-primary outline-none select-text focus:border-input focus:ring-3 focus:ring-ring/50"
-            />
-          </label>
-        ) : gap.suggestion !== null ? (
-          <div>
-            <span className="block text-[13px] text-muted-foreground">Suggested</span>
-            <span className="font-heading text-2xl">{gap.suggestion}</span>
-            {gap.alternatives.length > 0 && (
-              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                <span className="text-[13px] text-muted-foreground">Or</span>
-                {gap.alternatives.map((other) => (
-                  <Button
-                    key={other}
-                    variant="outline"
-                    size="sm"
-                    title={`Use ${other} instead`}
-                    disabled={isSaving}
-                    onClick={() => onAccept(other)}
-                  >
-                    {other}
-                  </Button>
+      {!waits && (
+        <div className="mt-4">
+          {typing ? (
+            <label className="block">
+              <span className="mb-1.5 block text-[13px] text-muted-foreground">
+                {isYear ? 'The year it came out' : 'Your own'}
+              </span>
+              <input
+                ref={input}
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') accept()
+                  if (e.key === 'Escape' && canCancel) {
+                    // Not also back out of Tidy up.
+                    e.stopPropagation()
+                    cancel()
+                  }
+                }}
+                inputMode={isYear ? 'numeric' : 'text'}
+                placeholder={isYear ? 'Year' : ''}
+                autoComplete="off"
+                spellCheck={false}
+                className="h-10 w-full max-w-xs rounded-lg border bg-background px-3 font-heading text-lg caret-primary outline-none select-text focus:border-input focus:ring-3 focus:ring-ring/50"
+              />
+            </label>
+          ) : gap.suggestion !== null ? (
+            <div>
+              <span className="block text-[13px] text-muted-foreground">Suggested</span>
+              <span className="font-heading text-2xl">{gap.suggestion}</span>
+              {gap.alternatives.length > 0 && (
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                  <span className="text-[13px] text-muted-foreground">Or</span>
+                  {gap.alternatives.map((other) => (
+                    <Button
+                      key={other}
+                      variant="outline"
+                      size="sm"
+                      title={`Use ${other} instead`}
+                      disabled={isSaving}
+                      onClick={() => onAccept(other)}
+                    >
+                      {other}
+                    </Button>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : leaves > 0 ? (
+            <div>
+              <span className="block text-[13px] text-muted-foreground">Suggested</span>
+              <span className="font-heading text-2xl">
+                Leave {leaves === 1 ? 'it' : 'them'} out of Tycho
+              </span>
+              <ul className="mt-1 space-y-0.5">
+                {gap.leavesOut.map((path) => (
+                  <li key={path} className="truncate">
+                    {fileName(path)}
+                  </li>
                 ))}
-              </div>
-            )}
-          </div>
-        ) : (
-          <Changes changes={gap.changes} />
-        )}
-        <p className="mt-2 text-[13px] text-muted-foreground">
-          {typing || gap.suggestion !== null
-            ? `For ${count(songs, 'song')}.`
-            : `Changes ${count(gap.changes.length, 'tag')} on ${count(songs, 'song')}.`}
-        </p>
-      </div>
+              </ul>
+            </div>
+          ) : (
+            <Changes changes={gap.changes} />
+          )}
+          <p className="mt-2 text-[13px] text-muted-foreground">
+            {leaves > 0
+              ? 'No tags change. It can be undone.'
+              : typing || gap.suggestion !== null
+                ? `For ${count(songs, 'song')}.`
+                : `Changes ${count(gap.changes.length, 'tag')} on ${count(songs, 'song')}.`}
+          </p>
+          {/* Shown apart, so taking the answer is agreeing to them too. */}
+          {gap.suggestion !== null && gap.kept.length > 0 && (
+            <div className="mt-3.5">
+              <Changes changes={gap.kept} heading="And whatever the answer" labelled />
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="mt-4 flex flex-wrap gap-2">
-        <Button onClick={accept} disabled={!valid || isSaving}>
-          <Check />
-          {typing ? 'Use this' : 'Accept'}
-        </Button>
+        {!waits && (
+          <Button onClick={accept} disabled={!valid || isSaving}>
+            <Check />
+            {typing ? 'Use this' : 'Accept'}
+          </Button>
+        )}
         {gap.open && !typing && (
           <Button variant="outline" onClick={() => setTyping(true)}>
             <Pencil />
@@ -510,28 +591,56 @@ function Question({
 }
 
 /** What would change, for gaps where each song gets its own value. */
-function Changes({ changes }: { changes: Change[] }) {
-  const shown = changes.slice(0, SHOWN)
+function Changes({
+  changes,
+  heading = 'Suggested',
+  labelled = false,
+}: {
+  changes: Change[]
+  heading?: string
+  /** Whether each says which tag it is anyway. */
+  labelled?: boolean
+}) {
+  /** Every change, as taking the answer is agreeing to all of them. */
+  const [isAll, setAll] = useState(false)
+  const shown = isAll ? changes : changes.slice(0, SHOWN)
+  // Which tag each is, when it's more than one kind, so taking it is agreeing to all of them.
+  const isMixed = labelled || new Set(changes.map((change) => change.field)).size > 1
   return (
     <div>
-      <span className="mb-1.5 block text-[13px] text-muted-foreground">Suggested</span>
+      <span className="mb-1.5 block text-[13px] text-muted-foreground">{heading}</span>
       <ul className="space-y-1">
         {shown.map((change) => (
           <li
             key={`${change.path} ${change.field}`}
-            className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2.5"
+            className="grid grid-cols-[minmax(0,2fr)_auto_minmax(0,3fr)] items-center gap-2.5"
           >
-            <span className={cn('truncate', change.before === null && 'text-muted-foreground')}>
+            <span
+              title={change.before ?? fileName(change.path)}
+              className={cn('truncate', change.before === null && 'text-muted-foreground')}
+            >
+              {isMixed && (
+                <span className="mr-1.5 text-[13px] text-data">{FIELDS[change.field]}</span>
+              )}
               {change.before ?? fileName(change.path)}
             </span>
             <ArrowRight className="size-4 text-muted-foreground" />
-            <span className="truncate font-medium">{change.after ?? '—'}</span>
+            <span title={change.after ?? undefined} className="truncate font-medium">
+              {change.after ?? '—'}
+            </span>
           </li>
         ))}
       </ul>
       {changes.length > SHOWN && (
         <p className="mt-1 text-[13px] text-muted-foreground">
-          and {number(changes.length - SHOWN)} more
+          {isAll ? (
+            <TextButton onClick={() => setAll(false)}>Show fewer</TextButton>
+          ) : (
+            <>
+              and {number(changes.length - SHOWN)} more ·{' '}
+              <TextButton onClick={() => setAll(true)}>Show all</TextButton>
+            </>
+          )}
         </p>
       )}
     </div>
@@ -579,8 +688,21 @@ function Fixed({
 }) {
   const run = useRun()
   const [writing, setWriting] = useState<Writing | null>(null)
+  /** Whether every fix that's in the files is listed, not just the latest. */
+  const [isAll, setAll] = useState(false)
   const fixes = tidy.decisions.reduce((sum, decision) => sum + decision.fixes, 0)
   const applied = tidy.decisions.reduce((sum, decision) => sum + decision.applied, 0)
+  const leftOut = tidy.decisions.reduce((sum, decision) => sum + decision.leftOut, 0)
+  const counts = [
+    fixes > 0 && `${count(fixes, 'tag')}, ${applied === 0 ? 'none' : number(applied)} applied`,
+    leftOut > 0 && `${count(leftOut, 'file')} left out`,
+  ]
+  // What's only in Tycho still needs something, so it's all there. What's in the files is done.
+  const done = tidy.decisions.filter(isDone)
+  const hidden = isAll ? 0 : Math.max(0, done.length - DONE_SHOWN)
+  const shown = tidy.decisions.filter(
+    (decision) => !isDone(decision) || done.indexOf(decision) < done.length - hidden,
+  )
 
   /** Shows what would be written first. Undoing what's only in Tycho needs nothing written. */
   const ask = (at: number | null, undoing: boolean) =>
@@ -598,12 +720,12 @@ function Fixed({
     })
 
   return (
-    <section aria-labelledby="fixed" className="mt-8 max-w-2xl">
+    <section aria-labelledby="fixed" className={cn(COLUMN, 'mt-8')}>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <h2 id="fixed" className="text-lg">
           Fixed
           <span className="ml-2 font-sans text-sm text-muted-foreground">
-            {count(fixes, 'tag')}, {applied === 0 ? 'none' : number(applied)} in your files
+            {counts.filter(Boolean).join(' · ')}
           </span>
         </h2>
         <div className="flex gap-1">
@@ -621,11 +743,13 @@ function Fixed({
       </div>
 
       <ul className="divide-y rounded-xl border bg-card">
-        {tidy.decisions.map((decision) => {
-          const inFiles = decision.applied === decision.fixes
+        {shown.map((decision) => {
+          const inFiles = isDone(decision)
           return (
             <li key={decision.at} className="flex items-center gap-3 py-1.5 pr-1.5 pl-3.5">
-              {inFiles ? (
+              {decision.fixes === 0 ? (
+                <EyeOff className="size-4 shrink-0 text-muted-foreground" />
+              ) : inFiles ? (
                 <FileCheck className="size-4 shrink-0 text-data" />
               ) : (
                 <Check className="size-4 shrink-0 text-muted-foreground" />
@@ -633,12 +757,15 @@ function Fixed({
               <span className="min-w-0 flex-1">
                 <span className="block truncate">{labelOf(decision)}</span>
                 <span className="block text-[13px] text-muted-foreground tabular-nums">
-                  {count(decision.fixes, 'tag')} ·{' '}
-                  {inFiles
-                    ? 'in your files'
-                    : decision.applied > 0
-                      ? `${number(decision.applied)} in your files`
-                      : 'in Tycho'}{' '}
+                  {decision.fixes === 0
+                    ? `${count(decision.leftOut, 'file')} left out`
+                    : `${count(decision.fixes, 'tag')} · ${
+                        inFiles
+                          ? 'applied'
+                          : decision.applied > 0
+                            ? `${number(decision.applied)} of ${number(decision.fixes)} applied`
+                            : 'not applied yet'
+                      }`}{' '}
                   · {ago(decision.at, sky.now)}
                 </span>
               </span>
@@ -654,6 +781,11 @@ function Fixed({
           )
         })}
       </ul>
+      {(hidden > 0 || (isAll && done.length > DONE_SHOWN)) && (
+        <Button variant="ghost" size="sm" className="mt-1.5" onClick={() => setAll(!isAll)}>
+          {isAll ? 'Show fewer' : `Show ${number(hidden)} more applied`}
+        </Button>
+      )}
 
       {writing && (
         <Review
@@ -716,9 +848,14 @@ function Review({
             <p className="mb-1.5 truncate text-[13px] text-muted-foreground" title={folder}>
               {fileName(folder)}
             </p>
-            <ul className="space-y-2.5">
+            <ul className="space-y-3">
               {paths.map((path) => (
-                <FileChanges key={path} path={path} planned={files.get(path) ?? []} />
+                <FileChanges
+                  key={path}
+                  path={path}
+                  name={shortName(path, paths)}
+                  planned={files.get(path) ?? []}
+                />
               ))}
             </ul>
           </li>
@@ -737,23 +874,43 @@ function Review({
   )
 }
 
-/** The tags of one file that would be written. */
-function FileChanges({ path, planned }: { path: string; planned: Planned[] }) {
+/** A file's name without its extension. */
+const bare = (path: string) => fileName(path).replace(/\.[^.]+$/, '')
+
+/**
+ * A file's name as it's listed with the others in its folder: without its extension, or what all
+ * of their names start with, such as "Destination Goa 5 - ".
+ */
+function shortName(path: string, all: string[]) {
+  const names = all.map(bare)
+  let shared = names[0] ?? ''
+  for (const name of names) {
+    while (!name.startsWith(shared)) shared = shared.slice(0, -1)
+  }
+  // Only up to where a part ends, so a name isn't cut in the middle of a word.
+  const end = shared.lastIndexOf(' - ')
+  const cut = names.length > 1 && end > 0 ? end + 3 : 0
+  return bare(path).slice(cut) || bare(path)
+}
+
+/** The tags of one file that would be written: what each says now, and what it will say. */
+function FileChanges({ path, name, planned }: { path: string; name: string; planned: Planned[] }) {
   return (
     <li>
-      <p className="truncate font-medium" title={path}>
-        {fileName(path)}
+      <p className="truncate text-[13px] text-muted-foreground" title={path}>
+        {name}
       </p>
-      <ul className="space-y-0.5">
+      <ul className="mt-0.5 space-y-0.5 border-l-2 pl-3">
         {planned.map((one) => (
-          <li
-            key={one.field}
-            className="grid grid-cols-[7rem_minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-[13px]"
-          >
-            <span className="text-muted-foreground">{FIELDS[one.field]}</span>
-            <span className="truncate text-muted-foreground">{one.from ?? '—'}</span>
-            <ArrowRight className="size-3.5 text-muted-foreground" />
-            <span className="truncate">{one.to ?? '—'}</span>
+          <li key={one.field} className="flex min-w-0 items-baseline gap-2">
+            <span className="w-24 shrink-0 text-[13px] text-muted-foreground">
+              {FIELDS[one.field]}
+            </span>
+            <span className="flex min-w-0 items-baseline gap-1.5">
+              <span className="truncate text-muted-foreground">{one.from ?? '—'}</span>
+              <ArrowRight className="size-3.5 shrink-0 self-center text-muted-foreground" />
+              <span className="truncate font-medium">{one.to ?? '—'}</span>
+            </span>
           </li>
         ))}
       </ul>
@@ -775,7 +932,8 @@ function Result({
   return (
     <output
       className={cn(
-        'mt-6 block max-w-2xl rounded-xl border p-3.5',
+        'mt-6 block rounded-xl border p-3.5',
+        COLUMN,
         written.failed.length > 0 ? 'border-warning/40 bg-warning/5' : 'bg-card',
       )}
     >
@@ -805,6 +963,47 @@ function Result({
 
 const folderOf = (path: string) => path.split(/[\\/]/).slice(0, -1).join('\\')
 
+/** Whether things are looked up online, and where, as switches in a menu. */
+function Lookups({
+  tidy,
+  onAllow,
+  onStop,
+  onAddDiscogs,
+  onForgetDiscogs,
+}: {
+  tidy: Tidy
+  /** Asks first, saying what's sent. */
+  onAllow: () => void
+  onStop: () => void
+  /** Asks for a token first. */
+  onAddDiscogs: () => void
+  onForgetDiscogs: () => void
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<IconButton icon={Ellipsis} label="Looking things up" />} />
+      <DropdownMenuContent align="end" className="w-auto min-w-60">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>When your files don’t say</DropdownMenuLabel>
+          <DropdownMenuCheckboxItem
+            checked={tidy.lookups}
+            onCheckedChange={(on) => (on ? onAllow() : onStop())}
+          >
+            Look things up at MusicBrainz
+          </DropdownMenuCheckboxItem>
+          <DropdownMenuCheckboxItem
+            checked={tidy.discogs}
+            disabled={!tidy.lookups}
+            onCheckedChange={(on) => (on ? onAddDiscogs() : onForgetDiscogs())}
+          >
+            Ask Discogs too
+          </DropdownMenuCheckboxItem>
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
 /** Asks, once, whether things may be looked up online, and says exactly what that sends. */
 function Consent({ onAllow, onCancel }: { onAllow: () => void; onCancel: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -824,15 +1023,16 @@ function Consent({ onAllow, onCancel }: { onAllow: () => void; onCancel: () => v
       </h2>
       <div className="mt-3 space-y-2.5 text-muted-foreground">
         <p>
-          When your files don’t say when an album came out, or how an artist spells their name,
-          Tycho can ask <span className="text-foreground">MusicBrainz</span>, a free and open
-          encyclopedia of music.
+          When your files leave something out, such as when an album came out, what its songs are
+          called or how an artist spells their name, Tycho can ask{' '}
+          <span className="text-foreground">MusicBrainz</span>, a free and open encyclopedia of
+          music.
         </p>
         <p>
           It sends only names: the album’s and the artist’s. Nothing about you, and nothing about
           what you listen to.
         </p>
-        <p>You can stop it again at any time, at the bottom of Tidy up.</p>
+        <p>You can stop it again at any time, in the menu at the top of Tidy up.</p>
       </div>
       <div className="mt-5 flex justify-end gap-2">
         <Button variant="ghost" onClick={onCancel}>
@@ -924,7 +1124,7 @@ function AddDiscogs({ onAdded, onCancel }: { onAdded: () => void; onCancel: () =
       {failed && <p className="mt-2 text-warning">{failed}</p>}
       <p className="mt-3 text-[13px] text-muted-foreground">
         Tycho sends Discogs an album’s title, its artist’s name, and the name of one of its songs.
-        The token stays on this PC, and Forget Discogs takes it away again.
+        The token stays on this PC. Turning off Ask Discogs too, in the menu, forgets it.
       </p>
       <div className="mt-5 flex justify-end gap-2">
         <Button variant="ghost" onClick={onCancel}>
@@ -943,11 +1143,14 @@ function AddDiscogs({ onAdded, onCancel }: { onAdded: () => void; onCancel: () =
 function Found({
   answers,
   used,
+  genres,
   onShow,
 }: {
   answers: Answer[]
   /** Where the suggestion came from. */
   used: string
+  /** Whether it's about the genre, so each says what it files the album under. */
+  genres: boolean
   onShow: (site: Site) => void
 }) {
   if (answers.length === 0) return null
@@ -979,8 +1182,14 @@ function Found({
                       </span>
                     )}
                   </p>
-                  {isArtist(known) ? null : known.year === null ? (
-                    <p className="text-[13px] text-muted-foreground">Not when it came out</p>
+                  {genres ? (
+                    <p className="truncate text-[13px] text-muted-foreground">
+                      {known.genres.length > 0
+                        ? known.genres.slice(0, GENRES_SHOWN).join(', ')
+                        : 'No genres'}
+                    </p>
+                  ) : isArtist(known) ? null : known.year === null ? (
+                    <p className="text-[13px] text-muted-foreground">No year</p>
                   ) : (
                     matched &&
                     matched.of > 1 && (

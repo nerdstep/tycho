@@ -4,8 +4,7 @@ import { Button } from '@nerdstep/medina/ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuLabel,
+  DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@nerdstep/medina/ui/dropdown-menu'
@@ -14,7 +13,7 @@ import { useEffect, useState } from 'react'
 
 import { api, type Updates } from '@/api'
 
-/** The few settings Tycho has, the theme and updates, and its version, as in the other apps. */
+/** The few settings Tycho has, the theme and updates, and quitting, as in the other apps. */
 export function Settings({
   updates,
   onUpdates,
@@ -66,14 +65,12 @@ export function Settings({
             <CheckForUpdatesItem onCheck={check} />
           </>
         )}
-        {version && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuGroup>
-              <DropdownMenuLabel className="text-xs font-normal">Tycho {version}</DropdownMenuLabel>
-            </DropdownMenuGroup>
-          </>
-        )}
+        <DropdownMenuSeparator />
+        {/* As in ROCI and Tightbeam: the way out, with which Tycho it is. */}
+        <DropdownMenuItem onClick={() => void api.quit().catch((e: unknown) => onError(String(e)))}>
+          Quit Tycho
+          <span className="ml-auto text-xs text-muted-foreground">{version}</span>
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )

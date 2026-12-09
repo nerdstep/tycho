@@ -244,6 +244,15 @@ pub fn show_file(tycho: State<'_, Tycho>, path: &str) -> Result<(), String> {
     desktop::show_file(Path::new(path)).map_err(|e| format!("{e:#}"))
 }
 
+/// Shows a song's file in Explorer or Finder, as Tidy up offers, to see for oneself what it is.
+/// Only songs in the library, by their ID.
+#[tauri::command(async)]
+pub fn show_song(tycho: State<'_, Tycho>, song: i64) -> Result<(), String> {
+    let path = tycho.library().song(song).map(|song| song.path.clone());
+    let path = path.ok_or("That song isn’t in the library anymore.")?;
+    desktop::show_file(&path).map_err(|e| format!("{e:#}"))
+}
+
 #[tauri::command(async)]
 pub fn look_for_changes(app: AppHandle) {
     refresh(&app, true);

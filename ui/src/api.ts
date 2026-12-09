@@ -140,6 +140,8 @@ export interface Known {
   id: string
   /** How many of the album's songs are on it, when it was found by its songs. */
   matched: { songs: number; of: number } | null
+  /** The genres it's filed under, the broadest or most agreed on first. */
+  genres: string[]
 }
 
 /** What one site said about an album. */
@@ -158,6 +160,11 @@ export interface Gap {
     | 'years'
     | 'noTitles'
     | 'numberedTitles'
+    | 'cutTitles'
+    | 'albumInArtist'
+    | 'cutAlbum'
+    | 'albumFile'
+    | 'guests'
     | 'genres'
     | 'noNumbers'
   album: number | null
@@ -171,9 +178,16 @@ export interface Gap {
   open: boolean
   /** Whether looking it up online might fill it, which it hasn't been yet. */
   canLookUp: boolean
+  /** A site that can still be asked for a second opinion, which isn't asked by itself. */
+  canCheck: Site | null
+  /** The files that taking the answer leaves out of Tycho, which stay as they are. */
+  leavesOut: string[]
   /** What each site said when it was looked up, in the order they were asked. */
   found: Answer[]
   changes: Change[]
+  /** What comes with the answer whatever it is, such as a song's own artist moving out of the
+   * album artist tag. They're in `changes` too. */
+  kept: Change[]
   /** Where the suggestion came from, such as "folder" or "discogs". */
   source: string
 }
@@ -187,6 +201,8 @@ export interface Decision {
   applied: number
   /** What it set every tag to, when that's one value. */
   value: string | null
+  /** How many files it left out of Tycho, which nothing is applied for. */
+  leftOut: number
 }
 
 /** One tag of one file, as it would be written. */
@@ -239,6 +255,8 @@ export const api = {
   lookForChanges: () => invoke<void>('look_for_changes'),
   /** In Explorer. */
   showFile: (path: string) => invoke<void>('show_file', { path }),
+  /** A song's file, in Explorer or Finder. */
+  showSong: (song: number) => invoke<void>('show_song', { song }),
 
   /** Today's, or null if it was answered. */
   getSignal: () => invoke<Signal | null>('get_signal'),
@@ -298,6 +316,8 @@ export const api = {
   /** If it works, Tycho closes and comes back as the new version. */
   installUpdate: () => invoke<void>('install_update'),
   openRelease: () => invoke<void>('open_release'),
+  /** As "Quit Tycho" in the tray does. */
+  quit: () => invoke<void>('quit'),
 }
 
 /** How loud each band of what's playing is about to be. */

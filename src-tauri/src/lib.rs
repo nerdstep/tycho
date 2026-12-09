@@ -132,6 +132,7 @@ pub fn run() {
             library::forget_folder,
             library::look_for_changes,
             library::show_file,
+            library::show_song,
             player::get_player,
             player::play,
             player::play_now,
@@ -167,6 +168,7 @@ pub fn run() {
             updates::check_for_updates,
             updates::install_update,
             updates::open_release,
+            desktop::quit,
         ])
         .setup(move |app| {
             let folder = match test_folder {

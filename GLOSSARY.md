@@ -141,6 +141,26 @@ What Tycho thinks fills a gap, and why: "8 of 10 songs say 1993."
 Asking MusicBrainz, and Discogs once someone has given Tycho a token for it, what the library can't say, such as when an album came out or how an artist spells their name. Only after one yes, and only with names: the album's, the artist's, and for Discogs, one of its songs'.
 _Avoid_: Search, sync
 
+**Track list**:
+The songs a site lists for an album, in order, with their lengths. A lookup brings it along, and Tycho pairs each of the album's songs with one on it, to fill titles and track numbers.
+_Avoid_: Tracklist, listing
+
+**Cut short**:
+Said of a title that the oldest kind of tag cut off at 30 characters: "Ewige Nacht (Feat. Azad Chaker".
+_Avoid_: Truncated
+
+**Guest**:
+An artist a song features, besides its own. A title names them the usual way as "Song (feat. Someone)".
+_Avoid_: Featured artist, feature
+
+**Album in one file**:
+A file that holds a whole album, or a whole disc of a set, beside its songs as files of their own, as a CD ripped with a cue sheet often is. It's as long as the other songs in its folder together.
+_Avoid_: Image, rip
+
+**Left out**:
+Said of a file that isn't a song in Tycho, as someone said in Tidy up that it's an album in one file. Nothing plays, shows or counts it, and the file stays as it is. Undoing the decision brings it back.
+_Avoid_: Hidden, ignored, excluded, retired
+
 **Search for it yourself**:
 Opening a search for an album in someone's own browser, at Discogs or on the web, when no lookup knows it. Tycho sends nothing itself.
 _Avoid_: Lookup

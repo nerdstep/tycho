@@ -16,6 +16,7 @@ use tycho_core::{
     Fix, discogs,
     lookup::{self, Answer, Site},
     tidy::{self, Change, Field, Gap, Kind, Looked},
+    track_list::Ours,
 };
 
 use crate::{Tycho, desktop, library};
@@ -90,6 +91,8 @@ struct DecisionView {
     applied: usize,
     /// What it set every tag to, when that's one value.
     value: Option<String>,
+    /// How many files it left out of the library, which no fix is needed for.
+    left_out: usize,
     #[serde(skip)]
     varied: bool,
 }
@@ -111,6 +114,7 @@ fn view(tycho: &Tycho) -> Result<TidyView> {
                 fixes: 1,
                 applied: usize::from(fix.applied_at.is_some()),
                 value: fix.value,
+                left_out: 0,
                 varied: false,
             }),
         }
@@ -118,6 +122,22 @@ fn view(tycho: &Tycho) -> Result<TidyView> {
     for decision in decisions.iter_mut().filter(|decision| decision.varied) {
         decision.value = None;
     }
+    for left in db.left_out()? {
+        match decisions.iter_mut().find(|decision| decision.at == left.decided_at) {
+            Some(decision) => decision.left_out += 1,
+            None => decisions.push(DecisionView {
+                at: left.decided_at,
+                about: left.about,
+                fixes: 0,
+                applied: 0,
+                value: None,
+                left_out: 1,
+                varied: false,
+            }),
+        }
+    }
+    // The latest first.
+    decisions.sort_by_key(|decision| std::cmp::Reverse(decision.at));
     Ok(TidyView {
         gaps,
         decisions,
@@ -153,56 +173,112 @@ pub fn set_discogs(tycho: State<'_, Tycho>, token: Option<String>) -> Result<(),
     set().map_err(|e| format!("{e:#}"))
 }
 
-/// The album a gap is about: its artist, unless it's a compilation, its title, and its songs'.
-fn album_of(tycho: &Tycho, gap: &Gap) -> Result<(String, Option<String>, String, Vec<String>)> {
-    let library = tycho.library();
-    let album = gap.album.and_then(|id| library.album(id)).context("No album")?;
-    let artist = (!album.is_compilation()).then(|| album.artist.clone());
-    let songs = library.songs_of(album).filter_map(|song| song.tags.title.clone()).collect();
-    Ok((tidy::album_key(album), artist, album.title.clone(), songs))
+/// The album a gap is about, as it's looked up.
+struct Asked {
+    /// What its answers are kept by.
+    key: String,
+    /// Unless it's a compilation.
+    artist: Option<String>,
+    title: String,
+    /// Each song's title as it's compared with a track list, and its length.
+    songs: Vec<(Option<String>, u64)>,
 }
 
-/// Looks a gap's album up, if that's allowed, at each site that wasn't asked yet, until one says
-/// when it came out. What each says is kept until Tycho closes.
+impl Asked {
+    fn titles(&self) -> Vec<&str> {
+        self.songs.iter().filter_map(|(title, _)| title.as_deref()).collect()
+    }
+
+    fn ours(&self) -> Vec<Ours<'_>> {
+        self.songs
+            .iter()
+            .map(|(title, ms)| Ours { title: title.as_deref(), duration_ms: *ms })
+            .collect()
+    }
+}
+
+fn album_of(tycho: &Tycho, gap: &Gap) -> Result<Asked> {
+    let library = tycho.library();
+    let album = gap.album.and_then(|id| library.album(id)).context("No album")?;
+    let songs: Vec<&tycho_core::Song> = library.songs_of(album).collect();
+    let titles = tidy::compared(&songs);
+    Ok(Asked {
+        key: tidy::album_key(album),
+        artist: (!album.is_compilation()).then(|| album.artist.clone()),
+        title: album.title.clone(),
+        songs: titles.into_iter().zip(songs.iter().map(|song| song.tags.duration_ms)).collect(),
+    })
+}
+
+/// Looks a gap's album up, if that's allowed, at each site that wasn't asked yet, until the gap is
+/// filled. MusicBrainz is asked for the album's track list too. What each says is kept until
+/// Tycho closes.
 #[tauri::command(async)]
 pub fn look_up(tycho: State<'_, Tycho>, key: String) -> Result<TidyView, String> {
     let look = || -> Result<TidyView> {
         anyhow::ensure!(tycho.lookups.allowed(), "Looking things up online isn’t allowed.");
         let gap = the(&tycho, &key)?;
         if gap.can_look_up && gap.kind == Kind::Spellings {
-            // How the artist spells their name, which only MusicBrainz is asked.
+            // How the artist spells their name, at each site in turn until one knows them.
             let name = gap.suggestion.clone().context("No artist")?;
-            let known = lookup::artist(&name)?;
-            let answer = Answer { site: Site::MusicBrainz, known };
-            tycho.lookups.found().entry(tidy::artist_key(&name)).or_default().push(answer);
-        } else if gap.can_look_up {
-            let (album, artist, title, songs) = album_of(&tycho, &gap)?;
-            let songs: Vec<&str> = songs.iter().map(String::as_str).collect();
+            let key = tidy::artist_key(&name);
             for site in tycho.lookups.sites() {
                 let asked = tycho
                     .lookups
                     .found()
-                    .get(&album)
+                    .get(&key)
                     .is_some_and(|answers| answers.iter().any(|answer| answer.site == site));
                 if asked {
                     continue;
                 }
                 let known = match site {
-                    Site::MusicBrainz => lookup::album(artist.as_deref(), &title)?,
+                    Site::MusicBrainz => lookup::artist(&name)?,
                     Site::Discogs => {
                         let token = tycho.lookups.discogs().context("Discogs has no token.")?;
-                        discogs::album(&token, artist.as_deref(), &title, &songs)?
+                        discogs::artist(&token, &name)?
                     }
                 };
-                let dated = known.as_ref().is_some_and(|known| known.year.is_some());
+                let is_known = known.is_some();
+                tycho.lookups.found().entry(key.clone()).or_default().push(Answer { site, known });
+                if is_known {
+                    break;
+                }
+            }
+        } else if gap.can_look_up || gap.can_check.is_some() {
+            let album = album_of(&tycho, &gap)?;
+            let artist = album.artist.as_deref();
+            for site in tidy::asking_order(gap.kind, &tycho.lookups.sites()) {
+                let asked = tycho
+                    .lookups
+                    .found()
+                    .get(&album.key)
+                    .is_some_and(|answers| answers.iter().any(|answer| answer.site == site));
+                if asked {
+                    continue;
+                }
+                let known = match site {
+                    Site::MusicBrainz => match lookup::album(artist, &album.title)? {
+                        Some(mut known) => {
+                            lookup::releases_of(&mut known, &album.ours())?;
+                            Some(known)
+                        }
+                        None => None,
+                    },
+                    Site::Discogs => {
+                        let token = tycho.lookups.discogs().context("Discogs has no token.")?;
+                        discogs::album(&token, artist, &album.title, &album.titles())?
+                    }
+                };
                 tycho
                     .lookups
                     .found()
-                    .entry(album.clone())
+                    .entry(album.key.clone())
                     .or_default()
                     .push(Answer { site, known });
-                if dated {
-                    break;
+                // Filled, or gone, as there was nothing to fill after all.
+                match the(&tycho, &key) {
+                    Ok(gap) if gap.can_look_up => {}
+                    _ => break,
                 }
             }
         }
@@ -225,7 +301,7 @@ pub enum SearchOn {
 pub fn search_for(tycho: State<'_, Tycho>, key: String, on: SearchOn) -> Result<(), String> {
     let search = || -> Result<()> {
         let gap = the(&tycho, &key)?;
-        let (_, artist, title, _) = album_of(&tycho, &gap)?;
+        let Asked { artist, title, .. } = album_of(&tycho, &gap)?;
         let words = artist.map_or(title.clone(), |artist| format!("{artist} {title}"));
         let at = match on {
             SearchOn::Discogs => "https://www.discogs.com/search/?type=all&q=",
@@ -271,6 +347,11 @@ pub fn accept_gap(
 ) -> Result<(), String> {
     let accept = || -> Result<()> {
         let gap = the(&tycho, &key)?;
+        if !gap.leaves_out.is_empty() {
+            let about = gap.about(&tycho.library(), None);
+            tycho.open_db()?.leave_out(&gap.leaves_out, &about)?;
+            return library::reload(&app);
+        }
         let taken = value.as_deref().filter(|_| gap.open);
         let (changes, source) = match taken {
             // One of the alternatives came from the same evidence, and anything else was typed.
@@ -419,7 +500,9 @@ pub fn undo_fixes(
         let applied = fixes(&tycho, at, true)?;
         let (mut done, written) = write(&tycho, &applied, true);
         done.extend(fixes(&tycho, at, false)?.iter().map(|fix| fix.id));
-        tycho.open_db()?.undo(&done)?;
+        let mut db = tycho.open_db()?;
+        db.undo(&done)?;
+        db.bring_back(at)?;
         library::reload(&app)?;
         if written.files > 0 {
             library::refresh(&app, false);
