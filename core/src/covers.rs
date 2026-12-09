@@ -350,15 +350,19 @@ mod tests {
 
     #[test]
     fn how_large_a_cover_was_is_kept() {
-        let folder = tempfile::tempdir().unwrap();
-        let song = folder.path().join("a.mp3");
-        fs::write(&song, "no picture").unwrap();
         let kept = tempfile::tempdir().unwrap();
         let covers = Covers::new(kept.path().into());
-        assert_eq!(covers.side(&[&song]).unwrap(), None);
-        picture(&folder.path().join("cover.jpg"), 300, 280);
-        assert_eq!(covers.side(&[&song]).unwrap(), Some(280));
-        assert_eq!(covers.side(&[&song]).unwrap(), Some(280));
+        // Two albums, as one changed within a millisecond can be taken for the same.
+        let (bare, covered) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (without, with) = (bare.path().join("a.mp3"), covered.path().join("a.mp3"));
+        fs::write(&without, "no picture").unwrap();
+        fs::write(&with, "no picture").unwrap();
+        picture(&covered.path().join("cover.jpg"), 300, 280);
+        assert_eq!(covers.side(&[&without]).unwrap(), None);
+        assert_eq!(covers.side(&[&with]).unwrap(), Some(280));
+        // And read again from what was kept.
+        assert_eq!(covers.side(&[&with]).unwrap(), Some(280));
+        assert_eq!(fs::read_dir(kept.path()).unwrap().count(), 4);
     }
 
     #[test]
