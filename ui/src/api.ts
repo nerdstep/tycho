@@ -239,6 +239,8 @@ export interface Decision {
 
 /** One tag of one file, as it would be written. */
 export interface Planned {
+  /** About how many bytes larger the file gets, for a change that takes room, as a cover does. */
+  grows: number | null
   path: string
   field: Field
   from: string | null

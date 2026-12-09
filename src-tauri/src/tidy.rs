@@ -365,6 +365,27 @@ fn is_picture(path: &Path) -> bool {
     extension.is_some_and(|extension| ["jpg", "jpeg", "png"].contains(&extension.as_str()))
 }
 
+/// About how much larger a cover fix makes its file. A picture of its own is as large as it is.
+/// In a music file, Ogg and Opus keep pictures as text, which is a third larger.
+fn grows(fix: &Fix, undoing: bool) -> i64 {
+    let size = |path: &Path| fs::metadata(path).map_or(0, |metadata| metadata.len() as i64);
+    let kept =
+        |picture: &Option<String>| picture.as_deref().map_or(0, |path| size(Path::new(path)));
+    let (now, after) = if is_picture(&fix.path) {
+        let now = size(&fix.path);
+        (now, if undoing { kept(&fix.before) } else { kept(&fix.value) })
+    } else if undoing {
+        (kept(&fix.value), kept(&fix.before))
+    } else {
+        let now = tidy::front_cover(&fix.path).ok().flatten().map_or(0, |cover| cover.len() as i64);
+        (now, kept(&fix.value))
+    };
+    let extension = fix.path.extension().and_then(|e| e.to_str()).map(str::to_lowercase);
+    let as_text = extension.is_some_and(|e| ["ogg", "oga", "opus", "spx"].contains(&e.as_str()));
+    let stored = |bytes: i64| if as_text { bytes * 4 / 3 } else { bytes };
+    if is_picture(&fix.path) { after - now } else { stored(after) - stored(now) }
+}
+
 /// What a cover is, for the list of what will be written: "1200 × 1200".
 fn described(picture: Option<&str>) -> Option<String> {
     let (width, height) = tycho_core::measure_file(Path::new(picture?))?;
@@ -472,6 +493,9 @@ pub struct Planned {
     field: Field,
     from: Option<String>,
     to: Option<String>,
+    /// About how many bytes larger the file gets, or smaller if it's less than nothing, for a
+    /// change that takes room, as a cover does.
+    grows: Option<i64>,
 }
 
 /// What came of writing into files.
@@ -512,6 +536,7 @@ pub fn plan_writing(
         Ok(fixes
             .into_iter()
             .map(|fix| {
+                let grows = (fix.field == Field::Cover).then(|| grows(&fix, undoing));
                 let (from, to) = match (undoing, fix.field) {
                     // A cover by its size, as it's in the file now, and as it will be.
                     (false, Field::Cover) => {
@@ -525,7 +550,7 @@ pub fn plan_writing(
                     (true, _) => (fix.value, fix.before),
                     (false, _) => (fix.before, fix.value),
                 };
-                Planned { path: fix.path, field: fix.field, from, to }
+                Planned { path: fix.path, field: fix.field, from, to, grows }
             })
             .collect())
     };

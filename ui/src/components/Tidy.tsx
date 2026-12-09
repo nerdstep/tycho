@@ -38,7 +38,7 @@ import {
   type Written,
 } from '@/api'
 import { coversChanged, smallCover } from '@/lib/covers'
-import { count, number } from '@/lib/format'
+import { bytes, count, number } from '@/lib/format'
 import { ago } from '@/lib/stars'
 import { useRun, type Places, type Sky } from '@/lib/state'
 import { cn } from '@/lib/utils'
@@ -856,6 +856,9 @@ function Review({
   const files = Map.groupBy(writing.plan, (planned) => planned.path)
   const folders = Map.groupBy(files.keys(), folderOf)
   const changes = count(writing.plan.length, 'change')
+  // What covers add to the files, as it's part of what's agreed to.
+  const growing = writing.plan.filter((planned) => planned.grows !== null)
+  const grows = growing.reduce((sum, planned) => sum + (planned.grows ?? 0), 0)
   const title = writing.undoing
     ? `Put back ${changes} in ${count(files.size, 'file')}?`
     : `Write ${changes} into ${count(files.size, 'file')}?`
@@ -876,9 +879,14 @@ function Review({
         <p className="mt-1.5 text-muted-foreground">
           {writing.undoing
             ? 'What these tags said before is written back into the files.'
-            : 'Only these tags change. Tycho checks that the music itself stays the same, and leaves a file as it was if anything goes wrong.'}{' '}
+            : `Only these ${growing.length > 0 ? 'tags and covers' : 'tags'} change. Tycho checks that the music itself stays the same, and leaves a file as it was if anything goes wrong.`}{' '}
           It can be undone.
         </p>
+        {growing.length > 0 && grows !== 0 && (
+          <p className="mt-1.5">
+            Altogether, the files get about {bytes(grows)} {grows > 0 ? 'larger' : 'smaller'}.
+          </p>
+        )}
       </div>
       <ul className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
         {[...folders].map(([folder, paths]) => (
@@ -948,6 +956,12 @@ function FileChanges({ path, name, planned }: { path: string; name: string; plan
               <span className="truncate text-muted-foreground">{one.from ?? '—'}</span>
               <ArrowRight className="size-3.5 shrink-0 self-center text-muted-foreground" />
               <span className="truncate font-medium">{one.to ?? '—'}</span>
+              {one.grows !== null && one.grows !== 0 && (
+                <span className="shrink-0 text-[13px] text-muted-foreground tabular-nums">
+                  {one.grows > 0 ? '+' : '−'}
+                  {bytes(one.grows)}
+                </span>
+              )}
             </span>
           </li>
         ))}

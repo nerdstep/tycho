@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import { clock, count, span } from './format'
+import { bytes, clock, count, span } from './format'
 
 test('clocks', () => {
   expect(clock(0)).toBe('0:00')
@@ -18,4 +18,11 @@ test('spans', () => {
 test('counts', () => {
   expect(count(1, 'track')).toBe('1 track')
   expect(count(1200, 'album')).toBe('1,200 albums')
+})
+
+test('bytes', () => {
+  expect(bytes(512)).toBe('512 bytes')
+  expect(bytes(485_123)).toBe('485 KB')
+  expect(bytes(5_812_000)).toBe('5.8 MB')
+  expect(bytes(-8_065)).toBe('8.1 KB')
 })
