@@ -520,6 +520,8 @@ function Question({
 /** What would change, for gaps where each song gets its own value. */
 function Changes({ changes }: { changes: Change[] }) {
   const shown = changes.slice(0, SHOWN)
+  // Which tag each is, when it's more than one kind, so taking it is agreeing to all of them.
+  const isMixed = new Set(changes.map((change) => change.field)).size > 1
   return (
     <div>
       <span className="mb-1.5 block text-[13px] text-muted-foreground">Suggested</span>
@@ -530,6 +532,9 @@ function Changes({ changes }: { changes: Change[] }) {
             className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2.5"
           >
             <span className={cn('truncate', change.before === null && 'text-muted-foreground')}>
+              {isMixed && (
+                <span className="mr-1.5 text-[13px] text-data">{FIELDS[change.field]}</span>
+              )}
               {change.before ?? fileName(change.path)}
             </span>
             <ArrowRight className="size-4 text-muted-foreground" />

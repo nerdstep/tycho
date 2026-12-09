@@ -827,10 +827,16 @@ fn titles(album: i64, songs: &[&Song], online: &Online) -> Option<Gap> {
         evidence.extend(online.says(listed, untitled.len()));
         return PerSong {
             kind: Kind::NoTitles,
-            question: if listed > 0 {
-                "Should these songs be named as the album lists them?"
-            } else {
-                "Should these songs be named after their files?"
+            // What changes besides titles is in the question, so taking it is agreeing to that.
+            question: match (listed > 0, changes.iter().any(|c| c.field == Field::Artist)) {
+                (true, true) => {
+                    "Should these songs take their titles and artists from the album's track list?"
+                }
+                (true, false) => "Should these songs be named as the album lists them?",
+                (false, true) => {
+                    "Should these songs take their titles and artists from their files?"
+                }
+                (false, false) => "Should these songs be named after their files?",
             },
             evidence,
             about,
