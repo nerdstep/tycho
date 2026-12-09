@@ -50,9 +50,18 @@ pub struct Song {
     /// How often the track was heard, and when it last was, in milliseconds since 1970.
     pub heard: u32,
     pub last_heard: Option<i64>,
+    /// Until when the track rests, in milliseconds since 1970, if it was rested and not brought
+    /// back since. It can be over already.
+    pub resting_until: Option<i64>,
+    pub retired: bool,
 }
 
 impl Song {
+    /// Whether shuffle, the daily signal and the time dial leave it out now.
+    pub fn is_passed_over(&self, now: i64) -> bool {
+        self.retired || self.resting_until.is_some_and(|until| now < until)
+    }
+
     /// The file name, if it has no title.
     pub fn title(&self) -> String {
         let stem = || self.path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
@@ -92,6 +101,30 @@ impl From {
             Self::Picked => "picked",
             Self::Shuffle => "shuffle",
             Self::Signal => "signal",
+        }
+    }
+}
+
+/// An explicit choice about a track. A skip or a play is never one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    /// Not now. It runs out by itself after `REST_MS`.
+    Rest,
+    /// Until it's brought back.
+    Retire,
+    /// Clears a rest or a retirement.
+    Back,
+}
+
+/// How long a rest lasts: 90 days.
+pub const REST_MS: i64 = 90 * 24 * 60 * 60 * 1000;
+
+impl Verdict {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Rest => "rest",
+            Self::Retire => "retire",
+            Self::Back => "back",
         }
     }
 }
@@ -283,6 +316,23 @@ impl Db {
                  COMMIT;",
             )?;
         }
+        if version < 5 {
+            conn.execute_batch(
+                "BEGIN IMMEDIATE;
+                 -- Explicit choices about tracks. A track's latest one counts. Never deleted
+                 -- from.
+                 CREATE TABLE verdicts (
+                     id       INTEGER PRIMARY KEY,
+                     track_id INTEGER NOT NULL REFERENCES tracks (id),
+                     at       INTEGER NOT NULL,
+                     -- rest, retire or back.
+                     verdict  TEXT    NOT NULL
+                 );
+                 CREATE INDEX verdicts_by_track ON verdicts (track_id);
+                 PRAGMA user_version = 5;
+                 COMMIT;",
+            )?;
+        }
         Ok(Self(conn))
     }
 
@@ -389,15 +439,23 @@ impl Db {
     pub fn songs(&self) -> Result<Vec<Song>> {
         let mut query = self.0.prepare(
             "SELECT files.rowid AS id, track_id, path, title, artist, album, album_artist, genre, year,
-                    disc, number, duration_ms, coalesce(times, 0) AS times, last
+                    disc, number, duration_ms, coalesce(times, 0) AS times, last, verdict,
+                    judged_at
              FROM files
              LEFT JOIN (
                  SELECT track_id, count(*) AS times, max(started_at) AS last
                  FROM plays WHERE heard GROUP BY track_id
              ) USING (track_id)
+             -- SQLite takes the other columns from the row with the highest ID, the latest.
+             LEFT JOIN (
+                 SELECT track_id, max(id), verdict, at AS judged_at FROM verdicts GROUP BY track_id
+             ) USING (track_id)
              WHERE missing_since IS NULL",
         )?;
         let songs = query.query_map([], |r| {
+            let verdict: Option<String> = r.get("verdict")?;
+            let judged_at: Option<i64> = r.get("judged_at")?;
+            let is = |name: Verdict| verdict.as_deref() == Some(name.name());
             Ok(Song {
                 id: r.get("id")?,
                 track: r.get("track_id")?,
@@ -405,6 +463,8 @@ impl Db {
                 tags: tags(r)?,
                 heard: r.get("times")?,
                 last_heard: r.get("last")?,
+                resting_until: judged_at.filter(|_| is(Verdict::Rest)).map(|at| at + REST_MS),
+                retired: is(Verdict::Retire),
             })
         })?;
         let mut songs: Vec<Song> = songs.collect::<rusqlite::Result<_>>()?;
@@ -613,6 +673,20 @@ impl Db {
         Ok(())
     }
 
+    /// Gives these tracks a verdict, all at once. Returns when.
+    pub fn judge(&mut self, tracks: &[i64], verdict: Verdict) -> Result<i64> {
+        let at = now();
+        let tx = self.0.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for track in tracks {
+            tx.execute(
+                "INSERT INTO verdicts (track_id, at, verdict) VALUES (?1, ?2, ?3)",
+                params![track, at, verdict.name()],
+            )?;
+        }
+        tx.commit()?;
+        Ok(at)
+    }
+
     /// The last plays, newest first.
     pub fn history(&self, limit: u32) -> Result<Vec<PastPlay>> {
         // A track has a name even if all its files are gone.
@@ -631,6 +705,8 @@ impl Db {
                 tags: tags(r)?,
                 heard: 0,
                 last_heard: None,
+                resting_until: None,
+                retired: false,
             };
             Ok(PastPlay {
                 at: r.get("at")?,
@@ -802,7 +878,8 @@ pub(crate) mod tests {
         let db = with_files(&[found("music/a", 1, 5)]).copy_to(&path);
         db.start_play(db.songs().unwrap()[0].track, From::Picked).unwrap();
         db.0.execute_batch(
-            "DROP TABLE signals; DROP TABLE fixes; DROP TABLE skips; PRAGMA user_version = 1;",
+            "DROP TABLE signals; DROP TABLE fixes; DROP TABLE skips; DROP TABLE verdicts;
+             PRAGMA user_version = 1;",
         )
         .unwrap();
         drop(db);
@@ -833,6 +910,28 @@ pub(crate) mod tests {
         db.undo_fixes(None).unwrap();
         assert_eq!(db.songs().unwrap()[0].tags.year, None);
         assert!(db.fixes().unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_latest_verdict_counts() {
+        let mut db =
+            with_files(&[found("music/a", 1, 5), found("music/b", 1, 5), found("music/c", 2, 5)]);
+        let songs = db.songs().unwrap();
+        let (one, other) = (songs[0].track, songs[2].track);
+        let rested = db.judge(&[one], Verdict::Rest).unwrap();
+        db.judge(&[other], Verdict::Retire).unwrap();
+        let songs = db.songs().unwrap();
+        // Copies share it.
+        let until: Vec<_> = songs.iter().map(|s| s.resting_until).collect();
+        assert_eq!(until, [Some(rested + REST_MS), Some(rested + REST_MS), None]);
+        let retired: Vec<_> = songs.iter().map(|s| s.retired).collect();
+        assert_eq!(retired, [false, false, true]);
+        assert!(songs[0].is_passed_over(rested + REST_MS - 1));
+        assert!(!songs[0].is_passed_over(rested + REST_MS));
+
+        db.judge(&[one, other], Verdict::Back).unwrap();
+        let songs = db.songs().unwrap();
+        assert!(songs.iter().all(|s| s.resting_until.is_none() && !s.retired));
     }
 
     #[test]

@@ -75,7 +75,7 @@ fn run() -> Result<()> {
         "shuffle" => {
             let db = open(&folder)?;
             let library = Library::new(find(&db, &words)?);
-            let songs = library.shuffled(usize::MAX, &HashSet::new());
+            let songs = library.shuffled(usize::MAX, &HashSet::new(), tycho_core::now());
             play(&db, &songs.into_iter().cloned().collect::<Vec<_>>(), From::Shuffle, volume)
         }
         "history" => history(&open(&folder)?),

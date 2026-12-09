@@ -4,6 +4,8 @@ Changes that people using Tycho will notice. Add a line under **Unreleased** as 
 
 ## Unreleased
 
+- **Rest and retire tracks.** The new **⋯** menu on each track, on an album, and next to the volume in the player can rest a track for 90 days or retire it. Shuffle and today's signal leave out both. Playing an album skips its retired tracks, which also leave the star field, but they stay on their album, marked, so you can bring them back from the same menu. A retired track still plays if you pick it, and your files are never touched.
+
 ## 0.2.0 (2026-12-08)
 
 - **The star field moves with the music.** While something plays, a ring of bars inside the rim shows the music from its lowest notes, at the top, to its highest, at the bottom. The playing star swells when the kick or snare hits. It's off when your computer asks for less motion.

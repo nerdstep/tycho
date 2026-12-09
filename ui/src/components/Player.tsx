@@ -7,12 +7,14 @@ import { largeCover } from '@/lib/covers'
 import { clock } from '@/lib/format'
 import { ago, albumBrightness } from '@/lib/stars'
 import { useProgress, useRun, type Places, type Sky } from '@/lib/state'
+import { toPlay } from '@/lib/verdicts'
 
 import { Cover } from './Cover'
 import { IconButton } from './IconButton'
 import { Problem } from './Problem'
 import { SPARK } from './Stars'
 import { UpNext } from './UpNext'
+import { VerdictMenu } from './Verdicts'
 
 /** How bright the cover of an uncharted track is, until it's charted. */
 const DARK = 0.1
@@ -118,7 +120,7 @@ function Offered({
         <p className="mt-1 text-[13px] text-muted-foreground">{reason}</p>
       </div>
       <div className="mt-3.5 mb-3.5 flex flex-wrap gap-2">
-        <Button onClick={() => run(() => api.play(album.songs.map((song) => song.id)))}>
+        <Button onClick={() => run(() => api.play(toPlay(album.songs)))}>
           <Play className="fill-current" />
           Play
         </Button>
@@ -152,7 +154,9 @@ function Current({
   if (before === undefined && heardAt !== undefined && chartedAt === null) {
     setChartedAt(progress.positionMs)
   }
-  const album = places.get(item.song)?.album
+  const place = places.get(item.song)
+  const album = place?.album
+  const song = place?.album.songs[place.at]
 
   return (
     <>
@@ -207,6 +211,7 @@ function Current({
           onClick={() => run(api.skip)}
         />
         <Volume volume={progress.volume} />
+        {song && <VerdictMenu songs={[song]} now={sky.now} className="-mr-2" />}
       </div>
     </>
   )

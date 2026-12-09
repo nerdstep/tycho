@@ -147,11 +147,19 @@ fn choose<'a>(library: &'a Library, today: &Today, past: &[Offer]) -> Option<&'a
 }
 
 fn is_forgotten(library: &Library, album: &Album, now: i64) -> bool {
-    let duration = library.songs_of(album).map(|song| song.tags.duration_ms).sum::<u64>();
+    let songs: Vec<&Song> = counted(library, album).collect();
+    let duration = songs.iter().map(|song| song.tags.duration_ms).sum::<u64>();
     !album.loose
-        && SONGS.contains(&album.songs.len())
+        && SONGS.contains(&songs.len())
         && DURATION_MS.contains(&duration)
+        // Not when all that's left of it rests.
+        && songs.iter().any(|song| !song.is_passed_over(now))
         && days_since_heard(library, album, now).is_none_or(|days| days >= FORGOTTEN_AFTER_DAYS)
+}
+
+/// Its songs, apart from those that were retired, which the signal doesn't count.
+fn counted<'a>(library: &'a Library, album: &'a Album) -> impl Iterator<Item = &'a Song> {
+    library.songs_of(album).filter(|song| !song.retired)
 }
 
 fn days_since_heard(library: &Library, album: &Album, now: i64) -> Option<i64> {
@@ -171,7 +179,8 @@ fn why(library: &Library, album: &Album, today: &Today) -> String {
     }
 
     let is_charted = |song: &&Song| song.heard > 0;
-    let (charted, all) = (library.songs_of(album).filter(is_charted).count(), album.songs.len());
+    let (charted, all) =
+        (counted(library, album).filter(is_charted).count(), counted(library, album).count());
     let ago = days_since_heard(library, album, today.now).map(ago);
     facts.push(match ago {
         None => "Uncharted.".to_owned(),
@@ -213,7 +222,10 @@ fn ago(days: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{db::tests::with_songs, tags::Tags};
+    use crate::{
+        db::{Verdict, tests::with_songs},
+        tags::Tags,
+    };
 
     const TODAY: i64 = 2000 * DAY_MS;
 
@@ -254,6 +266,8 @@ mod tests {
                     },
                     heard: was_heard.into(),
                     last_heard: was_heard.then_some(TODAY - album.days_ago * DAY_MS),
+                    resting_until: None,
+                    retired: false,
                 }
             })
         });
@@ -303,6 +317,8 @@ mod tests {
             },
             heard: 0,
             last_heard: None,
+            resting_until: None,
+            retired: false,
         };
         let mut songs = vec![song("single/1".into(), "Single", 20)];
         songs.extend((0..98).map(|n| song(format!("singles/{n}"), "Singles", 4)));
@@ -313,6 +329,26 @@ mod tests {
             (song.id, song.track) = (id, id);
         }
         assert_eq!(choices(&Library::new(songs), &[]), ["EP"]);
+    }
+
+    #[test]
+    fn retired_songs_dont_count_and_resting_albums_wait() {
+        let mut library = library(&[
+            given("A", "Half retired"),
+            given("B", "All resting"),
+            given("C", "Some resting"),
+            given("D", "Three left"),
+        ]);
+        let tracks = |ids: std::ops::Range<i64>| ids.collect::<HashSet<i64>>();
+        library.judged(&tracks(1..6), Verdict::Retire, TODAY);
+        library.judged(&tracks(11..21), Verdict::Rest, TODAY);
+        library.judged(&tracks(21..25), Verdict::Rest, TODAY);
+        library.judged(&tracks(31..38), Verdict::Retire, TODAY);
+        assert_eq!(choices(&library, &[]), ["Half retired", "Some resting"]);
+        assert_eq!(
+            why(&library, library.album(1).unwrap(), &today_is(2026)),
+            "From 2004. Uncharted."
+        );
     }
 
     #[test]

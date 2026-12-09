@@ -29,12 +29,21 @@ Since 6 December 2026 it's built for macOS as well, without the panel or the med
 | --- | --- |
 | Uncharted | Never properly heard in Tycho. Dim. |
 | Charted | Heard at least once. Bright at first, then fading with time since the last listen. |
-| Resting | "Not now." Left out of suggestions for a while. |
-| Retired | Hidden from suggestions and the star field until brought back. The file stays. |
+| Resting | "Not now." Left out of shuffle, the daily signal and the time dial for 90 days. |
+| Retired | Left out of those and the star field until brought back. The file stays. |
 
 - A track counts as **heard** after half of it or 4 minutes, whichever comes first. Seeking past a part doesn't count as hearing it.
 - A charted star never becomes uncharted again. It only fades.
-- A skip isn't a verdict. Only an explicit choice (keep, rest, retire) is.
+
+**Verdicts.** Rest and retire are the two verdicts, and bringing a track back clears either one. Only these choices make one: a skip, a play or an answer to the daily signal never does.
+
+- **A song or a whole album** can be rested or retired. Doing it to an album gives each of its songs the verdict. A verdict belongs to the track, so copies of it share one.
+- **They're given** from a menu on each song row, on album pages and in search results, from one on the album itself, and in the player for the song that's playing. Resting an album rests only the songs that weren't retired.
+- **A rest lasts 90 days,** however much the track is played meanwhile. Bringing it back ends it sooner.
+- **Retired songs stay on their albums,** dimmed and marked, and they're brought back from the same menu. An album whose songs are all retired stays in Albums, faded, and leaves the star field.
+- **Shuffle, the daily signal and the time dial pass over both.** The signal doesn't count an album's retired songs, and leaves the album out when all that's left of it is resting.
+- **Playing an album skips its retired songs,** and plays its rested ones. Picking a retired song itself still plays it, and so does playing an album that has nothing else.
+- **There's no "keep".** It was planned as a third verdict, and dropped: plays already say what's loved, and a mark for favourites would be a rating by another name.
 
 **The daily signal.** Once a day Tycho offers one forgotten album and says why: "From 2008. Uncharted. You have 3 more by them." It can be played, swapped, dismissed or ignored. While nothing plays, it waits in the player, laid out like what's playing, and in the panel. While something plays, it's at the top of the albums instead. In the star field, it calls out with orange rings. It never sends a notification.
 
@@ -53,7 +62,7 @@ SQLite, through `rusqlite` with the bundled library, WAL mode and `user_version`
 There are two kinds of data:
 
 - **The library** (`folders`, `files`) comes from the files and can be rebuilt by scanning.
-- **The history** (`tracks`, `plays`, `signals`, and later `verdicts`) can't be replaced, so it's treated with more care.
+- **The history** (`tracks`, `plays`, `signals`, `verdicts`) can't be replaced, so it's treated with more care.
 
 ### Tables
 
@@ -69,8 +78,6 @@ tracks   (id, fingerprint UNIQUE, first_modified_at)
 plays    (id, track_id, started_at, utc_offset_min, listened_ms, heard,
           ended_by, source)
 signals  (id, day, track_id, reason, offered_at, answer)
-
--- Not built yet
 verdicts (id, track_id, at, verdict)
 ```
 
@@ -78,6 +85,7 @@ verdicts (id, track_id, at, verdict)
 - `ended_by` is finished, skipped, stopped or failed. It's empty while playing, and stays empty after a crash.
 - `source` is signal, dial, shuffle or picked. It shows whether the suggestions work.
 - A signal points to the first track of its album, so it's found again after moving or retagging. A day has several if others were asked for.
+- `verdict` is rest, retire or back. A track's latest one is the one that counts, and a rest runs out by itself 90 days after its `at`.
 - `heard` is saved with each play, so a later change to the rule doesn't rewrite the past.
 - A file that's gone is only marked as missing, so its track keeps its name in the history. Nothing is marked if a folder can't be read or is suddenly empty.
 
@@ -260,7 +268,7 @@ Done when it's the player used every day.
 ### 2. Chart
 
 - [x] The star field in the window, borrowing from StarTune's
-- [ ] Keep, rest and retire
+- [x] Rest and retire
 - [ ] Fading, tuned against real history
 - [ ] The time dial
 - [x] Pulse with the music while it plays, from the audio as it plays

@@ -6,6 +6,7 @@ import { smallCover } from '@/lib/covers'
 import { albumBrightness } from '@/lib/stars'
 import { useRun, type Sky } from '@/lib/state'
 import { cn } from '@/lib/utils'
+import { toPlay } from '@/lib/verdicts'
 
 import { Cover } from './Cover'
 import { StarRow } from './Stars'
@@ -29,8 +30,13 @@ export const Tile = memo(function Tile({
   const run = useRun()
   const lit = albumBrightness(album, sky.heard, sky.now)
   const isPlaying = playing !== undefined
+  const isRetired = album.songs.every((song) => song.retired)
   return (
-    <div className="tile group relative min-w-0" data-group={group}>
+    <div
+      className={cn('tile group relative min-w-0', isRetired && 'opacity-40')}
+      title={isRetired ? 'Retired' : undefined}
+      data-group={group}
+    >
       <button
         type="button"
         onClick={() => onOpen(album.id)}
@@ -61,7 +67,7 @@ export const Tile = memo(function Tile({
         <button
           type="button"
           aria-label={`Play ${album.title}`}
-          onClick={() => run(() => api.play(album.songs.map((song) => song.id)))}
+          onClick={() => run(() => api.play(toPlay(album.songs)))}
           className="pointer-events-auto grid size-9.5 place-items-center rounded-full bg-primary text-primary-foreground opacity-0 transition-opacity outline-none group-hover:opacity-100 hover:brightness-110 focus-visible:opacity-100 focus-visible:ring-3 focus-visible:ring-ring/50"
         >
           <Play className="size-4.5 fill-current" />

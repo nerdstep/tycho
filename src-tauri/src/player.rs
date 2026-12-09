@@ -176,7 +176,7 @@ fn more(tycho: &Tycho) {
 
 fn shuffled(tycho: &Tycho, except: &HashSet<i64>) -> Vec<Item> {
     let library = tycho.library();
-    let songs = library.shuffled(SHUFFLED, except);
+    let songs = library.shuffled(SHUFFLED, except, now());
     songs.into_iter().map(|song| Item::new(song, From::Shuffle)).collect()
 }
 
@@ -184,12 +184,14 @@ pub fn start_shuffle(tycho: &Tycho) {
     tycho.deck.play(shuffled(tycho, &HashSet::new()), true);
 }
 
-/// For the panel.
+/// For the panel. Without the songs that were retired.
 #[cfg(windows)]
 pub fn play_album(app: &AppHandle, tycho: &Tycho, album: i64) {
     let songs: Vec<i64> = {
         let library = tycho.library();
-        library.album(album).iter().flat_map(|album| &album.songs).map(|(_, id)| *id).collect()
+        let album = library.album(album);
+        let songs = album.into_iter().flat_map(|album| library.songs_of(album));
+        songs.filter(|song| !song.retired).map(|song| song.id).collect()
     };
     tycho.deck.play(picked(app, tycho, &songs), false);
 }

@@ -7,7 +7,7 @@ use std::{
 };
 
 use crate::{
-    db::Song,
+    db::{REST_MS, Song, Verdict},
     names::{self, Words},
     region::Region,
 };
@@ -154,14 +154,14 @@ impl Library {
         }
     }
 
-    /// Up to `count` songs at random, uncharted ones first. Never two of the same track, and none
-    /// of the tracks in `except`.
-    pub fn shuffled(&self, count: usize, except: &HashSet<i64>) -> Vec<&Song> {
+    /// Up to `count` songs at random, uncharted ones first. Never two of the same track, none of
+    /// the tracks in `except`, and none that rest or were retired.
+    pub fn shuffled(&self, count: usize, except: &HashSet<i64>, now: i64) -> Vec<&Song> {
         let mut songs: Vec<&Song> = self.songs.values().collect();
         // Always the same copy.
         songs.sort_unstable_by_key(|song| song.id);
         let mut seen = except.clone();
-        songs.retain(|song| seen.insert(song.track));
+        songs.retain(|song| !song.is_passed_over(now) && seen.insert(song.track));
         // Good enough for music: every `RandomState` has other random keys.
         let random = RandomState::new();
         songs.sort_by_cached_key(|song| (song.heard > 0, random.hash_one(song.track)));
@@ -174,6 +174,14 @@ impl Library {
         for song in self.songs.values_mut().filter(|song| song.track == track) {
             song.heard += 1;
             song.last_heard = Some(at);
+        }
+    }
+
+    /// These tracks were just given a verdict, so all of their songs were.
+    pub fn judged(&mut self, tracks: &HashSet<i64>, verdict: Verdict, at: i64) {
+        for song in self.songs.values_mut().filter(|song| tracks.contains(&song.track)) {
+            song.resting_until = (verdict == Verdict::Rest).then_some(at + REST_MS);
+            song.retired = verdict == Verdict::Retire;
         }
     }
 }
@@ -259,6 +267,8 @@ mod tests {
                 tags: Tags { artist: some(parts[1]), album: some(parts[2]), ..Tags::default() },
                 heard: 0,
                 last_heard: None,
+                resting_until: None,
+                retired: false,
             }
         };
         Library::new((1..).zip(songs).map(song).collect())
@@ -345,11 +355,29 @@ mod tests {
         library.heard(102, 1);
         let shuffled = |count, except: &[i64]| -> Vec<i64> {
             let except = except.iter().copied().collect();
-            library.shuffled(count, &except).iter().map(|song| song.track).collect()
+            library.shuffled(count, &except, 0).iter().map(|song| song.track).collect()
         };
         let all = shuffled(9, &[]);
         assert_eq!(all.len(), 4);
         assert!(all[..2].contains(&103) && all[..2].contains(&104), "{all:?}");
         assert_eq!(shuffled(1, &[103]), [104]);
+    }
+
+    #[test]
+    fn shuffling_leaves_out_what_rests_or_was_retired() {
+        let mut library = library(&["x/1 | A | X", "x/2 | A | X", "x/3 | A | X"]);
+        library.judged(&HashSet::from([101]), Verdict::Rest, 0);
+        library.judged(&HashSet::from([102]), Verdict::Retire, 0);
+        let shuffled = |library: &Library, now| -> Vec<i64> {
+            let mut tracks: Vec<i64> =
+                library.shuffled(9, &HashSet::new(), now).iter().map(|song| song.track).collect();
+            tracks.sort();
+            tracks
+        };
+        assert_eq!(shuffled(&library, 0), [103]);
+        // Until the rest runs out.
+        assert_eq!(shuffled(&library, REST_MS), [101, 103]);
+        library.judged(&HashSet::from([102]), Verdict::Back, 1);
+        assert_eq!(shuffled(&library, 0), [102, 103]);
     }
 }

@@ -25,6 +25,8 @@ function album(artist: string, year: number | null, region: Region, tracks: numb
       number: null,
       durationMs: 200_000,
       heardAt: null,
+      restingUntil: null,
+      retired: false,
     })),
   }
 }

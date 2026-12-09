@@ -825,6 +825,8 @@ mod tests {
                 },
                 heard: 0,
                 last_heard: None,
+                resting_until: None,
+                retired: false,
             }
         };
         Library::new((1..).zip(songs).map(song).collect())

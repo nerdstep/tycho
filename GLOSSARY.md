@@ -114,15 +114,19 @@ _Avoid_: Response, feedback
 Plays music from around a chosen release year. Not built yet.
 
 **Verdict**:
-An explicit choice about a track: keep, rest or retire. A skip isn't one. Not built yet.
-_Avoid_: Rating, like
+An explicit choice about a track: rest or retire. A skip, a play or an answer to a signal isn't one.
+_Avoid_: Rating, like, keep
 
 **Resting**:
-Left out of suggestions for a while.
+"Not now": left out of shuffle, the daily signal and the time dial for 90 days. Playing it meanwhile doesn't end the rest.
 
 **Retired**:
-Left out of suggestions and the star field until it's brought back. The file stays.
+Left out of shuffle, the daily signal, the time dial and the star field until it's brought back. Its album still lists it, and skips it when the album is played. The file stays.
 _Avoid_: Deleted, hidden
+
+**Bring back**:
+To clear a track's rest or retirement.
+_Avoid_: Restore, unretire
 
 ## Tidying
 

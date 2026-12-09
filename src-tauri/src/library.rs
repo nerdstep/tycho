@@ -1,6 +1,7 @@
 //! What the window needs to know about the library, and keeping that up to date.
 
 use std::{
+    collections::HashSet,
     path::{Path, PathBuf},
     sync::{
         Mutex, PoisonError, RwLockReadGuard,
@@ -13,7 +14,7 @@ use anyhow::{Context, Result};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
-use tycho_core::{Album, Change, Library, Region, Song, scan};
+use tycho_core::{Album, Change, Library, Region, Song, Verdict, scan};
 
 use crate::{Tycho, desktop, player};
 
@@ -54,6 +55,9 @@ struct SongView {
     duration_ms: u64,
     /// When the track was last heard, in milliseconds since 1970. Missing if it's uncharted.
     heard_at: Option<i64>,
+    /// Until when the track rests, if it was rested and not brought back. It can be over.
+    resting_until: Option<i64>,
+    retired: bool,
 }
 
 impl AlbumView {
@@ -69,6 +73,8 @@ impl AlbumView {
                 number: song.tags.number,
                 duration_ms: song.tags.duration_ms,
                 heard_at: song.last_heard,
+                resting_until: song.resting_until,
+                retired: song.retired,
             })
         };
         Self {
@@ -156,6 +162,35 @@ pub struct MatchesView {
 pub fn search(tycho: State<'_, Tycho>, query: &str) -> MatchesView {
     let found = tycho.library().search(query);
     MatchesView { albums: found.albums, songs: found.songs }
+}
+
+/// Rests or retires the tracks of these songs, or brings them back. `verdict` is "rest", "retire"
+/// or "back".
+#[tauri::command(async)]
+pub fn judge(
+    app: AppHandle,
+    tycho: State<'_, Tycho>,
+    songs: Vec<i64>,
+    verdict: &str,
+) -> Result<(), String> {
+    let verdict = match verdict {
+        "rest" => Verdict::Rest,
+        "retire" => Verdict::Retire,
+        "back" => Verdict::Back,
+        other => return Err(format!("“{other}” isn’t a verdict.")),
+    };
+    let tracks: HashSet<i64> = {
+        let library = tycho.library();
+        songs.iter().filter_map(|id| Some(library.song(*id)?.track)).collect()
+    };
+    let judge = || -> Result<i64> {
+        let tracks: Vec<i64> = tracks.iter().copied().collect();
+        tycho.open_db()?.judge(&tracks, verdict)
+    };
+    let at = judge().map_err(|e| format!("{e:#}"))?;
+    tycho.library.write().unwrap_or_else(PoisonError::into_inner).judged(&tracks, verdict, at);
+    let _ = app.emit("library", ());
+    Ok(())
 }
 
 /// Where Windows keeps music, if there's such a folder.

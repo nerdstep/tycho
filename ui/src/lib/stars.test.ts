@@ -24,6 +24,8 @@ const album = (songs: number): Album => ({
     number: i + 1,
     durationMs: 1000,
     heardAt: null,
+    restingUntil: null,
+    retired: false,
   })),
 })
 
