@@ -190,6 +190,10 @@ pub fn judge(
     let at = judge().map_err(|e| format!("{e:#}"))?;
     tycho.library.write().unwrap_or_else(PoisonError::into_inner).judged(&tracks, verdict, at);
     let _ = app.emit("library", ());
+    // Not now means not now.
+    if verdict != Verdict::Back {
+        tycho.deck.leave_out(&tracks);
+    }
     Ok(())
 }
 

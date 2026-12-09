@@ -74,6 +74,16 @@
       opacity: 1;
     }
   }
+  /* A retired album is in black and white, so it isn't taken for an uncharted one, which is
+     only dim. A constellation too. */
+  .cover.retired > *,
+  .tile:is(:hover, :focus-within) .cover.retired > * {
+    filter: grayscale(1) brightness(0.75);
+    @variant light {
+      filter: grayscale(1);
+      opacity: 0.75;
+    }
+  }
   /* It lights up once, as the track is charted, with the star on the seek bar. */
   .player .cover img {
     transition: filter 1.1s cubic-bezier(0.16, 1, 0.3, 1);

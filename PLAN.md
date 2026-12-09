@@ -39,8 +39,9 @@ Since 6 December 2026 it's built for macOS as well, without the panel or the med
 
 - **A song or a whole album** can be rested or retired. Doing it to an album gives each of its songs the verdict. A verdict belongs to the track, so copies of it share one.
 - **They're given** from a menu on each song row, on album pages and in search results, from one on the album itself, and in the player for the song that's playing. Resting an album rests only the songs that weren't retired.
+- **Not now means now.** What's rested or retired comes out of up next, and the song that's playing is skipped if it's one of them.
 - **A rest lasts 90 days,** however much the track is played meanwhile. Bringing it back ends it sooner.
-- **Retired songs stay on their albums,** dimmed and marked, and they're brought back from the same menu. An album whose songs are all retired stays in Albums, faded, and leaves the star field.
+- **Retired songs stay on their albums,** dimmed and marked, and they're brought back from the same menu. An album whose songs are all retired stays in Albums, in black and white and marked "Retired", so it isn't taken for an uncharted one, which is only dim. It leaves the star field.
 - **Shuffle, the daily signal and the time dial pass over both.** The signal doesn't count an album's retired songs, and leaves the album out when all that's left of it is resting.
 - **Playing an album skips its retired songs,** and plays its rested ones. Picking a retired song itself still plays it, and so does playing an album that has nothing else.
 - **There's no "keep".** It was planned as a third verdict, and dropped: plays already say what's loved, and a mark for favourites would be a rating by another name.

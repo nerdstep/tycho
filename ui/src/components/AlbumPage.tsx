@@ -54,6 +54,7 @@ export function AlbumPage({
           album={album}
           sky={sky}
           playing={playing}
+          isRetired={retired === album.songs.length}
           className="w-28 shrink-0 wide:w-48"
         />
         <div className="min-w-0 select-text">

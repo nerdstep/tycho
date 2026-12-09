@@ -24,6 +24,7 @@ export function Cover({
   sky,
   lit = 1,
   playing,
+  isRetired = false,
   className,
 }: {
   src: string
@@ -33,12 +34,18 @@ export function Cover({
   playing?: number
   /** How bright it is, from 0 to 1. */
   lit?: number
+  /** In black and white, as all of its songs were retired. */
+  isRetired?: boolean
   className?: string
 }) {
   const [failed, setFailed] = useState<string | null>(null)
   return (
     <span
-      className={cn('cover block aspect-square overflow-hidden rounded-lg bg-card', className)}
+      className={cn(
+        'cover block aspect-square overflow-hidden rounded-lg bg-card',
+        isRetired && 'retired',
+        className,
+      )}
       style={{ '--lit': lit.toFixed(2) }}
     >
       {failed === src || missingCovers.has(src) ? (

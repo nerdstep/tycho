@@ -2,6 +2,7 @@
 //! what people pressed, and look at it when it changed.
 
 use std::{
+    collections::HashSet,
     sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc::Receiver},
     thread::JoinHandle,
 };
@@ -143,6 +144,18 @@ impl Deck {
             state.queue.clear();
             Some(follow(state))
         });
+    }
+
+    /// Takes these tracks out of what's up next, and skips the current song if it's one of them.
+    pub fn leave_out(&self, tracks: &HashSet<i64>) {
+        self.change(Change::Songs, |state| {
+            state.queue.leave_out(tracks);
+            Some(follow(state))
+        });
+        let current = self.state().queue.current().map(|item| item.track);
+        if current.is_some_and(|track| tracks.contains(&track)) {
+            self.skip();
+        }
     }
 
     pub fn back(&self) {
@@ -445,6 +458,19 @@ mod tests {
         assert_eq!(setup.current(), Some(setup.items[0].id));
         setup.wait_for(|state| state.position_ms > 0);
         assert_eq!(setup.deck.state().queue.next().len(), 1);
+    }
+
+    #[test]
+    fn leaving_out_what_plays_skips_it() {
+        let setup = setup(&[60_000, 60_000, 60_000]);
+        setup.deck.play(setup.items.clone(), false);
+        setup.wait_for(|state| state.position_ms > 0);
+        let (first, last) = (&setup.items[0], &setup.items[2]);
+        setup.deck.leave_out(&HashSet::from([first.track, last.track]));
+        setup.wait_for(|state| {
+            state.queue.current().is_some_and(|item| item.id == setup.items[1].id)
+        });
+        assert_eq!(setup.deck.state().queue.next().len(), 0);
     }
 
     #[test]

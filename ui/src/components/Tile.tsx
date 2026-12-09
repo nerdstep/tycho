@@ -32,23 +32,29 @@ export const Tile = memo(function Tile({
   const isPlaying = playing !== undefined
   const isRetired = album.songs.every((song) => song.retired)
   return (
-    <div
-      className={cn('tile group relative min-w-0', isRetired && 'opacity-40')}
-      title={isRetired ? 'Retired' : undefined}
-      data-group={group}
-    >
+    <div className="tile group relative min-w-0" data-group={group}>
       <button
         type="button"
         onClick={() => onOpen(album.id)}
         title={album.title}
         className="block w-full rounded-lg text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
       >
-        <Cover src={smallCover(album.id)} album={album} sky={sky} lit={lit} playing={playing} />
+        <Cover
+          src={smallCover(album.id)}
+          album={album}
+          sky={sky}
+          lit={lit}
+          playing={playing}
+          isRetired={isRetired}
+        />
         <StarRow album={album} sky={sky} />
         <span
-          className={cn('block truncate font-medium', isPlaying && 'text-data')}
+          className={cn(
+            'block truncate font-medium',
+            isPlaying ? 'text-data' : isRetired && 'text-muted-foreground',
+          )}
           style={
-            isPlaying
+            isPlaying || isRetired
               ? undefined
               : {
                   color: `color-mix(in srgb, var(--foreground) ${Math.round(45 + 55 * lit)}%, var(--muted-foreground))`,
@@ -60,6 +66,7 @@ export const Tile = memo(function Tile({
         <span className="block truncate text-[13px] text-muted-foreground">
           {album.artist}
           {album.year !== null && `, ${album.year}`}
+          {isRetired && ' · Retired'}
         </span>
       </button>
       {/* As tall as the cover, for the button in its corner. */}
