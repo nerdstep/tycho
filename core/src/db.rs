@@ -33,6 +33,14 @@ pub struct Fix {
     pub applied_at: Option<i64>,
 }
 
+/// A file left out of the library in Tidy up.
+#[derive(Debug, Clone)]
+pub struct LeftOut {
+    pub path: PathBuf,
+    pub about: String,
+    pub decided_at: i64,
+}
+
 const BACKUP_EVERY: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const BACKUPS: usize = 4;
 
@@ -333,6 +341,24 @@ impl Db {
                  COMMIT;",
             )?;
         }
+        if version < 6 {
+            conn.execute_batch(
+                "BEGIN IMMEDIATE;
+                 -- Files left out of the library, as someone said in Tidy up that each holds a
+                 -- whole album its songs are in already. The files stay as they are. Never
+                 -- deleted from.
+                 CREATE TABLE left_out (
+                     id         INTEGER PRIMARY KEY,
+                     path       TEXT    NOT NULL,
+                     -- What it was about, for people.
+                     about      TEXT    NOT NULL,
+                     decided_at INTEGER NOT NULL,
+                     undone_at  INTEGER
+                 );
+                 PRAGMA user_version = 6;
+                 COMMIT;",
+            )?;
+        }
         Ok(Self(conn))
     }
 
@@ -450,7 +476,8 @@ impl Db {
              LEFT JOIN (
                  SELECT track_id, max(id), verdict, at AS judged_at FROM verdicts GROUP BY track_id
              ) USING (track_id)
-             WHERE missing_since IS NULL",
+             WHERE missing_since IS NULL
+               AND path NOT IN (SELECT path FROM left_out WHERE undone_at IS NULL)",
         )?;
         let songs = query.query_map([], |r| {
             let verdict: Option<String> = r.get("verdict")?;
@@ -581,6 +608,46 @@ impl Db {
             tx.execute(sql, params![id, at])?;
         }
         Ok(tx.commit()?)
+    }
+
+    /// Leaves files out of the library, all with one decision, and returns when it was made.
+    pub fn leave_out(&mut self, paths: &[PathBuf], about: &str) -> Result<i64> {
+        let at = now();
+        let tx = self.0.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for path in paths {
+            tx.execute(
+                "INSERT INTO left_out (path, about, decided_at) VALUES (?1, ?2, ?3)",
+                params![text(path)?, about, at],
+            )?;
+        }
+        tx.commit()?;
+        Ok(at)
+    }
+
+    /// The files left out of the library and not brought back, the oldest first.
+    pub fn left_out(&self) -> Result<Vec<LeftOut>> {
+        let mut query = self.0.prepare(
+            "SELECT path, about, decided_at FROM left_out WHERE undone_at IS NULL
+             ORDER BY decided_at, id",
+        )?;
+        let left = query.query_map([], |r| {
+            Ok(LeftOut {
+                path: PathBuf::from(r.get::<_, String>("path")?),
+                about: r.get("about")?,
+                decided_at: r.get("decided_at")?,
+            })
+        })?;
+        Ok(left.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Brings back the files left out by one decision, or all of them.
+    pub fn bring_back(&self, decided_at: Option<i64>) -> Result<()> {
+        self.0.execute(
+            "UPDATE left_out SET undone_at = ?1
+             WHERE undone_at IS NULL AND (?2 IS NULL OR decided_at = ?2)",
+            params![now(), decided_at],
+        )?;
+        Ok(())
     }
 
     /// Leaves a gap as it is.
@@ -879,7 +946,7 @@ pub(crate) mod tests {
         db.start_play(db.songs().unwrap()[0].track, From::Picked).unwrap();
         db.0.execute_batch(
             "DROP TABLE signals; DROP TABLE fixes; DROP TABLE skips; DROP TABLE verdicts;
-             PRAGMA user_version = 1;",
+             DROP TABLE left_out; PRAGMA user_version = 1;",
         )
         .unwrap();
         drop(db);
@@ -910,6 +977,18 @@ pub(crate) mod tests {
         db.undo_fixes(None).unwrap();
         assert_eq!(db.songs().unwrap()[0].tags.year, None);
         assert!(db.fixes().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_file_left_out_isnt_a_song_until_its_brought_back() {
+        let mut db = with_files(&[found("music/a", 1, 5), found("music/b", 2, 5)]);
+        let at = db.leave_out(&["music/b".into()], "Album in one file").unwrap();
+        let songs = db.songs().unwrap();
+        assert_eq!((songs.len(), songs[0].path.as_path()), (1, Path::new("music/a")));
+        assert_eq!(db.left_out().unwrap()[0].decided_at, at);
+        db.bring_back(Some(at)).unwrap();
+        assert_eq!(db.songs().unwrap().len(), 2);
+        assert!(db.left_out().unwrap().is_empty());
     }
 
     #[test]

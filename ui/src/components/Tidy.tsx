@@ -13,6 +13,7 @@ import {
   Check,
   Ellipsis,
   ExternalLink,
+  EyeOff,
   FileCheck,
   Globe,
   HardDriveDownload,
@@ -55,6 +56,7 @@ const KINDS: Record<Gap['kind'], string> = {
   cutTitles: 'Titles cut short',
   albumInArtist: 'Album name in the artist',
   cutAlbum: 'Album name cut short',
+  albumFile: 'Album in one file',
   genres: 'Genres disagree',
   noNumbers: 'No track numbers',
 }
@@ -64,8 +66,12 @@ const labelOf = ({ about, value }: Decision) =>
   value && !about.endsWith(value) ? `${about}: ${value}` : about
 
 /** What a decision did, as a sentence: "Year of Cross is now 1993." */
-const said = ({ about, value }: Decision) =>
-  value && !about.endsWith(value) ? `${about} is now ${value}.` : `${about} fixed.`
+const said = ({ about, value, leftOut }: Decision) =>
+  leftOut > 0
+    ? `${about} left out.`
+    : value && !about.endsWith(value)
+      ? `${about} is now ${value}.`
+      : `${about} fixed.`
 
 /** How many of the genres a site files an album under are shown. */
 const GENRES_SHOWN = 4
@@ -374,9 +380,13 @@ function Question({
     setTyping(false)
   }
   const songs = new Set(gap.changes.map((change) => change.song)).size
-  const firstSong = gap.changes[0]?.song ?? (album ? album.songs[0]?.id : undefined)
+  const leaves = gap.leavesOut.length
+  // The whole album in one file is the longest of its songs.
+  const longest = album?.songs.reduce((a, b) => (b.durationMs > a.durationMs ? b : a))
+  const firstSong =
+    gap.changes[0]?.song ?? (leaves > 0 ? longest?.id : album ? album.songs[0]?.id : undefined)
   /** Nothing to take until a lookup finds it, which only some questions ask for. */
-  const waits = !gap.open && gap.changes.length === 0
+  const waits = !gap.open && gap.changes.length === 0 && leaves === 0
 
   return (
     <section
@@ -511,13 +521,29 @@ function Question({
                 </div>
               )}
             </div>
+          ) : leaves > 0 ? (
+            <div>
+              <span className="block text-[13px] text-muted-foreground">Suggested</span>
+              <span className="font-heading text-2xl">
+                Leave {leaves === 1 ? 'it' : 'them'} out of Tycho
+              </span>
+              <ul className="mt-1 space-y-0.5">
+                {gap.leavesOut.map((path) => (
+                  <li key={path} className="truncate">
+                    {fileName(path)}
+                  </li>
+                ))}
+              </ul>
+            </div>
           ) : (
             <Changes changes={gap.changes} />
           )}
           <p className="mt-2 text-[13px] text-muted-foreground">
-            {typing || gap.suggestion !== null
-              ? `For ${count(songs, 'song')}.`
-              : `Changes ${count(gap.changes.length, 'tag')} on ${count(songs, 'song')}.`}
+            {leaves > 0
+              ? 'No tags change. It can be undone.'
+              : typing || gap.suggestion !== null
+                ? `For ${count(songs, 'song')}.`
+                : `Changes ${count(gap.changes.length, 'tag')} on ${count(songs, 'song')}.`}
           </p>
           {/* Shown apart, so taking the answer is agreeing to them too. */}
           {gap.suggestion !== null && gap.kept.length > 0 && (
@@ -643,6 +669,11 @@ function Fixed({
   const [isAll, setAll] = useState(false)
   const fixes = tidy.decisions.reduce((sum, decision) => sum + decision.fixes, 0)
   const applied = tidy.decisions.reduce((sum, decision) => sum + decision.applied, 0)
+  const leftOut = tidy.decisions.reduce((sum, decision) => sum + decision.leftOut, 0)
+  const counts = [
+    fixes > 0 && `${count(fixes, 'tag')}, ${applied === 0 ? 'none' : number(applied)} applied`,
+    leftOut > 0 && `${count(leftOut, 'file')} left out`,
+  ]
   // What's only in Tycho still needs something, so it's all there. What's in the files is done.
   const done = tidy.decisions.filter(isDone)
   const hidden = isAll ? 0 : Math.max(0, done.length - DONE_SHOWN)
@@ -671,7 +702,7 @@ function Fixed({
         <h2 id="fixed" className="text-lg">
           Fixed
           <span className="ml-2 font-sans text-sm text-muted-foreground">
-            {count(fixes, 'tag')}, {applied === 0 ? 'none' : number(applied)} applied
+            {counts.filter(Boolean).join(' · ')}
           </span>
         </h2>
         <div className="flex gap-1">
@@ -693,7 +724,9 @@ function Fixed({
           const inFiles = isDone(decision)
           return (
             <li key={decision.at} className="flex items-center gap-3 py-1.5 pr-1.5 pl-3.5">
-              {inFiles ? (
+              {decision.fixes === 0 ? (
+                <EyeOff className="size-4 shrink-0 text-muted-foreground" />
+              ) : inFiles ? (
                 <FileCheck className="size-4 shrink-0 text-data" />
               ) : (
                 <Check className="size-4 shrink-0 text-muted-foreground" />
@@ -701,12 +734,15 @@ function Fixed({
               <span className="min-w-0 flex-1">
                 <span className="block truncate">{labelOf(decision)}</span>
                 <span className="block text-[13px] text-muted-foreground tabular-nums">
-                  {count(decision.fixes, 'tag')} ·{' '}
-                  {inFiles
-                    ? 'applied'
-                    : decision.applied > 0
-                      ? `${number(decision.applied)} of ${number(decision.fixes)} applied`
-                      : 'not applied yet'}{' '}
+                  {decision.fixes === 0
+                    ? `${count(decision.leftOut, 'file')} left out`
+                    : `${count(decision.fixes, 'tag')} · ${
+                        inFiles
+                          ? 'applied'
+                          : decision.applied > 0
+                            ? `${number(decision.applied)} of ${number(decision.fixes)} applied`
+                            : 'not applied yet'
+                      }`}{' '}
                   · {ago(decision.at, sky.now)}
                 </span>
               </span>

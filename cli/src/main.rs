@@ -322,6 +322,10 @@ fn gaps(db: &Db) -> Result<()> {
         for line in &gap.evidence {
             println!("    {line}");
         }
+        if !gap.leaves_out.is_empty() {
+            println!("    -> leaves out {} files", gap.leaves_out.len());
+            continue;
+        }
         let suggestion = gap.suggestion.as_deref().unwrap_or("(each song its own)");
         println!("    -> {suggestion}, changing {} tags", gap.changes.len());
         for change in gap.changes.iter().take(3) {

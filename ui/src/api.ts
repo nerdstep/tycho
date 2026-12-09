@@ -163,6 +163,7 @@ export interface Gap {
     | 'cutTitles'
     | 'albumInArtist'
     | 'cutAlbum'
+    | 'albumFile'
     | 'genres'
     | 'noNumbers'
   album: number | null
@@ -178,6 +179,8 @@ export interface Gap {
   canLookUp: boolean
   /** A site that can still be asked for a second opinion, which isn't asked by itself. */
   canCheck: Site | null
+  /** The files that taking the answer leaves out of Tycho, which stay as they are. */
+  leavesOut: string[]
   /** What each site said when it was looked up, in the order they were asked. */
   found: Answer[]
   changes: Change[]
@@ -197,6 +200,8 @@ export interface Decision {
   applied: number
   /** What it set every tag to, when that's one value. */
   value: string | null
+  /** How many files it left out of Tycho, which nothing is applied for. */
+  leftOut: number
 }
 
 /** One tag of one file, as it would be written. */

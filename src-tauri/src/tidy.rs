@@ -91,6 +91,8 @@ struct DecisionView {
     applied: usize,
     /// What it set every tag to, when that's one value.
     value: Option<String>,
+    /// How many files it left out of the library, which no fix is needed for.
+    left_out: usize,
     #[serde(skip)]
     varied: bool,
 }
@@ -112,6 +114,7 @@ fn view(tycho: &Tycho) -> Result<TidyView> {
                 fixes: 1,
                 applied: usize::from(fix.applied_at.is_some()),
                 value: fix.value,
+                left_out: 0,
                 varied: false,
             }),
         }
@@ -119,6 +122,22 @@ fn view(tycho: &Tycho) -> Result<TidyView> {
     for decision in decisions.iter_mut().filter(|decision| decision.varied) {
         decision.value = None;
     }
+    for left in db.left_out()? {
+        match decisions.iter_mut().find(|decision| decision.at == left.decided_at) {
+            Some(decision) => decision.left_out += 1,
+            None => decisions.push(DecisionView {
+                at: left.decided_at,
+                about: left.about,
+                fixes: 0,
+                applied: 0,
+                value: None,
+                left_out: 1,
+                varied: false,
+            }),
+        }
+    }
+    // The latest first.
+    decisions.sort_by_key(|decision| std::cmp::Reverse(decision.at));
     Ok(TidyView {
         gaps,
         decisions,
@@ -328,6 +347,11 @@ pub fn accept_gap(
 ) -> Result<(), String> {
     let accept = || -> Result<()> {
         let gap = the(&tycho, &key)?;
+        if !gap.leaves_out.is_empty() {
+            let about = gap.about(&tycho.library(), None);
+            tycho.open_db()?.leave_out(&gap.leaves_out, &about)?;
+            return library::reload(&app);
+        }
         let taken = value.as_deref().filter(|_| gap.open);
         let (changes, source) = match taken {
             // One of the alternatives came from the same evidence, and anything else was typed.
@@ -476,7 +500,9 @@ pub fn undo_fixes(
         let applied = fixes(&tycho, at, true)?;
         let (mut done, written) = write(&tycho, &applied, true);
         done.extend(fixes(&tycho, at, false)?.iter().map(|fix| fix.id));
-        tycho.open_db()?.undo(&done)?;
+        let mut db = tycho.open_db()?;
+        db.undo(&done)?;
+        db.bring_back(at)?;
         library::reload(&app)?;
         if written.files > 0 {
             library::refresh(&app, false);

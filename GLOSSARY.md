@@ -149,6 +149,14 @@ _Avoid_: Tracklist, listing
 Said of a title that the oldest kind of tag cut off at 30 characters: "Ewige Nacht (Feat. Azad Chaker".
 _Avoid_: Truncated
 
+**Album in one file**:
+A file that holds a whole album, or a whole disc of a set, beside its songs as files of their own, as a CD ripped with a cue sheet often is. It's as long as the other songs in its folder together.
+_Avoid_: Image, rip
+
+**Left out**:
+Said of a file that isn't a song in Tycho, as someone said in Tidy up that it's an album in one file. Nothing plays, shows or counts it, and the file stays as it is. Undoing the decision brings it back.
+_Avoid_: Hidden, ignored, excluded, retired
+
 **Search for it yourself**:
 Opening a search for an album in someone's own browser, at Discogs or on the web, when no lookup knows it. Tycho sends nothing itself.
 _Avoid_: Lookup

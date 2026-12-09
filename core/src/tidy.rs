@@ -138,6 +138,9 @@ pub enum Kind {
     /// The album's name was cut off inside brackets, and a song's title or file name has it
     /// whole: "DIRECT FEED (04" and "DIRECT FEED (04-02-07)".
     CutAlbum,
+    /// One file holds the whole album, beside its songs as files of their own, as a CD ripped
+    /// with a cue sheet often is: "The Eminem Show.flac".
+    AlbumFile,
 }
 
 /// Something the tags leave out or disagree on, and what Tycho suggests.
@@ -179,6 +182,8 @@ pub struct Gap {
     pub kept: Vec<Change>,
     /// Where the suggestion came from: the album, a folder, a title, a file, or the artist.
     pub source: &'static str,
+    /// The files that taking the answer leaves out of the library, which stay as they are.
+    pub leaves_out: Vec<PathBuf>,
 }
 
 impl Gap {
@@ -208,8 +213,12 @@ impl Gap {
             Kind::Genres => "Genre",
             Kind::NoTitles | Kind::NumberedTitles | Kind::CutTitles => "Titles",
             Kind::NoNumbers => "Track numbers",
+            Kind::AlbumFile => "Album in one file",
         };
         let album = self.album.and_then(|id| library.album(id)).map(|album| album.title.clone());
+        if self.kind == Kind::AlbumFile {
+            return format!("{} in one file", album.unwrap_or_default());
+        }
         let value = value.or(self.suggestion.as_deref()).unwrap_or_default();
         // A spelling is of the artist, as it's spelled now.
         let which = album.filter(|_| self.kind != Kind::Spellings).unwrap_or(value.to_owned());
@@ -513,6 +522,7 @@ fn credited(album: &Album, songs: &[&Song], known: &Known) -> Option<Gap> {
         open: true,
         can_look_up: false,
         can_check: None,
+        leaves_out: Vec::new(),
         found: vec![Answer { site: known.site, known: Some(known.clone()) }],
         changes,
         all: Vec::new(),
@@ -532,7 +542,15 @@ pub fn gaps(library: &Library, skipped: &HashSet<String>, looked: &Looked) -> Ve
         if album.loose {
             continue;
         }
-        let songs: Vec<&Song> = library.songs_of(album).collect();
+        let mut songs: Vec<&Song> = library.songs_of(album).collect();
+        // The whole album in one file isn't one of its songs, so nothing else asks about it.
+        if let Some((mut whole, gap)) = album_file(album, &songs) {
+            found.push(gap);
+            whole.sort_unstable();
+            for at in whole.into_iter().rev() {
+                songs.remove(at);
+            }
+        }
         let answers = looked.answers.get(&album_key(album)).map_or(&[][..], Vec::as_slice);
         let known = answers.iter().filter_map(|answer| answer.known.as_ref());
         credits.extend(known.filter_map(|known| credited(album, &songs, known)).take(1));
@@ -569,6 +587,8 @@ pub fn gaps(library: &Library, skipped: &HashSet<String>, looked: &Looked) -> Ve
             Kind::NoTitles | Kind::NumberedTitles | Kind::CutTitles => 3.0,
             Kind::Genres => 2.0,
             Kind::NoNumbers => 1.0,
+            // One very long song, which shuffle can play.
+            Kind::AlbumFile => 4.0,
         };
         // One that waits for a lookup changes nothing yet.
         kind * (1.0 + (gap.changes.len().max(1) as f64).ln())
@@ -584,6 +604,96 @@ pub fn gaps(library: &Library, skipped: &HashSet<String>, looked: &Looked) -> Ve
         found.insert(first.unwrap_or(found.len()), gap);
     }
     found
+}
+
+/// How much the whole album in one file can differ from its songs together, which is a fraction
+/// of a second where it was measured.
+const ALBUM_FILE_WITHIN_MS: u64 = 2_000;
+
+/// Files as long as all the other songs in their folder together, so each the whole album in one,
+/// or the whole disc of a set, as a CD ripped with a cue sheet is: 7 of the 8 such files in the
+/// collection it's designed against are, to within a second. There have to be at least 3 other
+/// songs, so it's no coincidence. Returns where they are among the songs.
+fn album_file(album: &Album, songs: &[&Song]) -> Option<(Vec<usize>, Gap)> {
+    let mut folders: Vec<(Option<&Path>, Vec<usize>)> = Vec::new();
+    for (at, song) in songs.iter().enumerate() {
+        let folder = song.path.parent();
+        match folders.iter_mut().find(|(other, _)| *other == folder) {
+            Some((_, ats)) => ats.push(at),
+            None => folders.push((folder, vec![at])),
+        }
+    }
+    let whole: Vec<(usize, usize)> = folders
+        .iter()
+        .filter(|(_, ats)| ats.len() >= 4)
+        .filter_map(|(_, ats)| {
+            let length = |at: &usize| songs[*at].tags.duration_ms;
+            let longest = *ats.iter().max_by_key(|at| length(at))?;
+            let rest: u64 = ats.iter().filter(|at| **at != longest).map(length).sum();
+            (rest > ALBUM_FILE_WITHIN_MS && length(&longest).abs_diff(rest) <= ALBUM_FILE_WITHIN_MS)
+                .then_some((longest, ats.len() - 1))
+        })
+        .collect();
+    if whole.is_empty() {
+        return None;
+    }
+    let mut evidence: Vec<String> = whole
+        .iter()
+        .map(|(at, others)| {
+            let song = songs[*at];
+            let name = song.path.file_name().unwrap_or_default().to_string_lossy();
+            format!(
+                "\u{201c}{name}\u{201d} is {} long, as long as the other {others} songs in its \
+                 folder together.",
+                clock(song.tags.duration_ms)
+            )
+        })
+        .collect();
+    let (question, left) = match whole.len() {
+        1 => (
+            "Is this file the whole album in one?",
+            "Left out, it isn\u{2019}t shuffled or shown as a song. The file stays as it is.",
+        ),
+        _ => (
+            "Are these files each a whole disc in one?",
+            "Left out, they aren\u{2019}t shuffled or shown as songs. The files stay as they are.",
+        ),
+    };
+    evidence.push(left.to_owned());
+    let about: Vec<Change> =
+        whole.iter().map(|(at, _)| change(songs[*at], Field::Title, None)).collect();
+    Some((
+        whole.iter().map(|(at, _)| *at).collect(),
+        Gap {
+            key: key(Kind::AlbumFile, &album_key(album), &about),
+            kind: Kind::AlbumFile,
+            album: Some(album.id),
+            question: question.to_owned(),
+            evidence,
+            suggestion: None,
+            alternatives: Vec::new(),
+            open: false,
+            can_look_up: false,
+            can_check: None,
+            found: Vec::new(),
+            changes: Vec::new(),
+            all: Vec::new(),
+            kept: Vec::new(),
+            source: "file",
+            leaves_out: whole.iter().map(|(at, _)| songs[*at].path.clone()).collect(),
+        },
+    ))
+}
+
+/// A length as a clock shows it: "1:17:30", or "45:12".
+fn clock(ms: u64) -> String {
+    let seconds = ms / 1000;
+    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes}:{seconds:02}")
+    }
 }
 
 /// An album whose name was cut off inside brackets, when a song's title or file name has it whole:
@@ -634,6 +744,7 @@ fn cut_album(album: &Album, songs: &[&Song]) -> Option<Gap> {
         open: true,
         can_look_up: false,
         can_check: None,
+        leaves_out: Vec::new(),
         found: Vec::new(),
         changes,
         all: Vec::new(),
@@ -679,6 +790,7 @@ fn album_in_artist(album: &Album, songs: &[&Song]) -> Option<Gap> {
         open: true,
         can_look_up: false,
         can_check: None,
+        leaves_out: Vec::new(),
         found: Vec::new(),
         changes,
         all: Vec::new(),
@@ -861,6 +973,7 @@ fn years(album: &Album, songs: &[&Song]) -> Option<Gap> {
             open: true,
             can_look_up,
             can_check: None,
+            leaves_out: Vec::new(),
             found: Vec::new(),
             changes,
             all: Vec::new(),
@@ -937,6 +1050,7 @@ fn agreement(album: i64, songs: &[&Song], field: Field) -> Option<Gap> {
         // When the songs disagree, when it came out or what it's filed under settles it.
         can_look_up: true,
         can_check: None,
+        leaves_out: Vec::new(),
         found: Vec::new(),
         changes,
         all,
@@ -1016,6 +1130,7 @@ impl PerSong {
             open: false,
             can_look_up: self.can_look_up,
             can_check: None,
+            leaves_out: Vec::new(),
             found: Vec::new(),
             changes: self.changes,
             all: Vec::new(),
@@ -1379,6 +1494,7 @@ fn spellings(library: &Library, looked: &Looked) -> Vec<Gap> {
             open: true,
             can_look_up: !looked.sites.is_empty(),
             can_check: None,
+            leaves_out: Vec::new(),
             found: Vec::new(),
             changes,
             all,
@@ -1398,29 +1514,31 @@ mod tests {
     use super::*;
 
     /// Each is "folder/file | artist | album | year | title", and an empty part is none.
+    /// "path | artist | album | year | title | genre", with as many parts as it needs.
+    fn song(id: i64, text: &str) -> Song {
+        let parts: Vec<&str> = text.split('|').map(str::trim).collect();
+        let some = |text: &str| Some(text.to_owned()).filter(|text| !text.is_empty());
+        Song {
+            id,
+            track: id + 100,
+            path: parts[0].into(),
+            tags: Tags {
+                artist: some(parts[1]),
+                album: some(parts[2]),
+                year: parts[3].parse().ok(),
+                title: some(parts[4]),
+                genre: parts.get(5).and_then(|genre| some(genre)),
+                ..Tags::default()
+            },
+            heard: 0,
+            last_heard: None,
+            resting_until: None,
+            retired: false,
+        }
+    }
+
     fn library(songs: &[&str]) -> Library {
-        let song = |(id, text): (i64, &&str)| {
-            let parts: Vec<&str> = text.split('|').map(str::trim).collect();
-            let some = |text: &str| Some(text.to_owned()).filter(|text| !text.is_empty());
-            Song {
-                id,
-                track: id + 100,
-                path: parts[0].into(),
-                tags: Tags {
-                    artist: some(parts[1]),
-                    album: some(parts[2]),
-                    year: parts[3].parse().ok(),
-                    title: some(parts[4]),
-                    genre: parts.get(5).and_then(|genre| some(genre)),
-                    ..Tags::default()
-                },
-                heard: 0,
-                last_heard: None,
-                resting_until: None,
-                retired: false,
-            }
-        };
-        Library::new((1..).zip(songs).map(song).collect())
+        Library::new((1..).zip(songs).map(|(id, text)| song(id, text)).collect())
     }
 
     fn found(songs: &[&str]) -> Vec<(Kind, Option<String>, usize)> {
@@ -1708,6 +1826,42 @@ mod tests {
         assert_eq!(gap.found.len(), 1);
         let both = filed(&[(Site::MusicBrainz, None), (Site::Discogs, Some(&["Electronic"]))]);
         assert_eq!((both.source, both.can_look_up), ("discogs", false));
+    }
+
+    #[test]
+    fn a_file_as_long_as_its_folders_songs_is_the_album_in_one() {
+        let songs = vec![
+            lasting(1, "x/1.ogg | A | Album | 2002 | One", 200_000),
+            lasting(2, "x/2.ogg | A | Album | 2002 | Two", 300_000),
+            lasting(3, "x/3.ogg | A | Album | 2002 | Three", 100_000),
+            lasting(4, "x/Album.flac | A | Album | 2002 | ", 600_400),
+        ];
+        let library = Library::new(songs);
+        let gaps = gaps_of(&library, &Looked::default());
+        // Nothing asks for the file's title, as it isn't a song.
+        let kinds: Vec<Kind> = gaps.iter().map(|gap| gap.kind).collect();
+        assert_eq!(kinds, [Kind::AlbumFile]);
+        assert_eq!(gaps[0].leaves_out, [PathBuf::from("x/Album.flac")]);
+        assert!(gaps[0].evidence[0].contains("is 10:00 long"));
+        assert_eq!(gaps[0].about(&library, None), "Album in one file");
+        assert_eq!(clock(4_650_520), "1:17:30");
+    }
+
+    #[test]
+    fn a_long_song_isnt_the_album_in_one() {
+        let songs = vec![
+            lasting(1, "x/1.ogg | A | Album | 2002 | One", 100_000),
+            lasting(2, "x/2.ogg | A | Album | 2002 | Two", 100_000),
+            lasting(3, "x/3.ogg | A | Album | 2002 | Three", 100_000),
+            lasting(4, "x/4.ogg | A | Album | 2002 | Four", 290_000),
+        ];
+        assert!(gaps_of(&Library::new(songs), &Looked::default()).is_empty());
+    }
+
+    fn lasting(id: i64, text: &str, ms: u64) -> Song {
+        let mut song = song(id, text);
+        song.tags.duration_ms = ms;
+        song
     }
 
     fn gaps_of(library: &Library, looked: &Looked) -> Vec<Gap> {
