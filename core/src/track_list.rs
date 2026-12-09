@@ -50,11 +50,28 @@ const CLOSE_MS: u64 = 4000;
 /// How many of the songs whose lengths are known have to agree, for their places to count.
 const IN_ORDER: f64 = 0.8;
 
+/// Whether a title is as long as the oldest kind of tag holds: 30 characters, or 29 that end
+/// inside brackets, cut just before a space that was then taken off, as "Gangbang (Feat. Baba
+/// Saad and" was. Only 2 titles of 29 in the collection it's designed against end inside
+/// brackets, against 23 of 30.
+pub fn is_cut_length(title: &str) -> bool {
+    match title.chars().count() {
+        CUT_AT => true,
+        length => length + 1 == CUT_AT && is_open(title),
+    }
+}
+
+/// Whether a title ends inside brackets.
+pub fn is_open(title: &str) -> bool {
+    title.matches('(').count() > title.matches(')').count()
+        || title.matches('[').count() > title.matches(']').count()
+}
+
 /// Whether `theirs` is what `ours` said before it was cut short, give or take case and
 /// punctuation. Cut just before a closing bracket, the two have the same letters.
 pub fn is_cut(ours: &str, theirs: &str) -> bool {
     let (ours_key, theirs_key) = (names::key(ours), names::key(theirs));
-    ours.chars().count() == CUT_AT
+    is_cut_length(ours)
         && theirs.chars().count() > CUT_AT
         && !ours_key.is_empty()
         && theirs_key.starts_with(&ours_key)
@@ -152,6 +169,10 @@ mod tests {
             "Ersguterjunge (feat. Baba Saad & Bushido)"
         ));
         assert!(!is_cut("Ersguterjunge", "Ersguterjunge (feat. Baba Saad)"));
+        // Cut before a space, which was taken off.
+        let gangbang = "Gangbang (feat. Baba Saad and Bushido)";
+        assert!(is_cut("Gangbang (Feat. Baba Saad and", gangbang));
+        assert!(!is_cut("A Whole Title of 29 Character", "A Whole Title of 29 Characters Or More"));
         assert!(!is_cut("Narrative Of Soul Against Soul", "Narrative of Soul Against Soul"));
     }
 
@@ -201,6 +222,13 @@ mod tests {
             Some("3 Freaks (feat. Keak da Sneak & Turf Talk)")
         );
         assert_eq!(entry.whole("3 Freaks (ft. Someone Else, an"), None);
+        // Written with "and" where the site has "&", which is the same.
+        let mut anded = listed(&[("Feuersturm", 0)]).remove(0);
+        anded.featured = Some("Azad & Bob Someone".into());
+        assert_eq!(
+            anded.whole("Feuersturm (Feat. Azad and Bob").as_deref(),
+            Some("Feuersturm (feat. Azad & Bob Someone)")
+        );
         let songs = ours(&[(Some("3 Freaks (Feat Keak Da Sneak a"), 0)]);
         assert_eq!(pair(&songs, std::slice::from_ref(&entry)), [Some(0)]);
     }

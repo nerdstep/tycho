@@ -198,9 +198,34 @@ fn listed(list: &[Track], by: &str) -> Vec<Listed> {
         let artist =
             if track.artists.is_empty() { by.to_owned() } else { artist_of(&track.artists) };
         let duration_ms = duration(&track.duration);
-        all.push(Listed { disc, number, title, artist, featured: None, duration_ms });
+        let featured = featured(track);
+        all.push(Listed { disc, number, title, artist, featured, duration_ms });
     }
     all
+}
+
+/// Those a track features, as Discogs keeps them out of its title: after "Feat." among its
+/// artists, or credited as "Featuring" on it, as "Baba Saad & Bushido".
+fn featured(track: &Track) -> Option<String> {
+    let is_feat = |join: &str| {
+        let join = join.trim().to_lowercase();
+        join.starts_with("feat") || join == "ft."
+    };
+    if let Some(at) = track.artists.iter().position(|artist| is_feat(&artist.join)) {
+        let them = artist_of(&track.artists[at + 1..]);
+        return Some(them).filter(|them| !them.is_empty());
+    }
+    let names: Vec<&str> = track
+        .extraartists
+        .iter()
+        .filter(|credit| credit.role.trim().starts_with("Featuring"))
+        .map(|credit| plain(&credit.name))
+        .collect();
+    match names.as_slice() {
+        [] => None,
+        [one] => Some((*one).to_owned()),
+        [most @ .., last] => Some(format!("{} & {last}", most.join(", "))),
+    }
 }
 
 /// "3:45", or "1:02:03" for a long mix.
@@ -233,16 +258,7 @@ fn tracks<'a>(list: &'a [Track], into: &mut Vec<&'a str>) {
 fn artist_of(artists: &[Artist]) -> String {
     let mut by = String::new();
     for (at, artist) in artists.iter().enumerate() {
-        let name = artist.name.trim().trim_end_matches('*');
-        let name = match name.rsplit_once(" (") {
-            Some((name, number))
-                if number.strip_suffix(')').is_some_and(|n| n.parse::<u32>().is_ok()) =>
-            {
-                name
-            }
-            _ => name,
-        };
-        by.push_str(name);
+        by.push_str(plain(&artist.name));
         let join = artist.join.trim();
         if at + 1 < artists.len() {
             match join {
@@ -252,6 +268,20 @@ fn artist_of(artists: &[Artist]) -> String {
         }
     }
     if by == "Various" { "Various Artists".to_owned() } else { by }
+}
+
+/// An artist's name without what Discogs adds: "Atmos (2)" is its second Atmos, and one credited
+/// another way has a star.
+fn plain(name: &str) -> &str {
+    let name = name.trim().trim_end_matches('*');
+    match name.rsplit_once(" (") {
+        Some((name, number))
+            if number.strip_suffix(')').is_some_and(|n| n.parse::<u32>().is_ok()) =>
+        {
+            name
+        }
+        _ => name,
+    }
 }
 
 #[derive(Deserialize)]
@@ -312,6 +342,17 @@ struct Track {
     kind: String,
     #[serde(default)]
     sub_tracks: Vec<Track>,
+    /// Who else is credited on it, and for what: "Featuring", "Producer".
+    #[serde(default)]
+    extraartists: Vec<Credit>,
+}
+
+#[derive(Deserialize)]
+struct Credit {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    role: String,
 }
 
 #[cfg(test)]
@@ -377,6 +418,24 @@ mod tests {
         let songs = ["Gnocchi", "Lunar Civilization", "Life On Mars"];
         let known = judge(record(json), "x".into(), None, "Destination Goa 5", &songs).unwrap();
         assert_eq!((known.artist.as_str(), known.year), ("Various Artists", Some(1997)));
+    }
+
+    #[test]
+    fn a_tracks_guests_are_those_it_features() {
+        let json = r#"{"title": "Album", "artists": [{"name": "Someone"}], "tracklist": [
+            {"type_": "track", "position": "1", "title": "Credited",
+             "extraartists": [{"name": "Guest (2)", "role": "Featuring"},
+                              {"name": "Other*", "role": "Featuring"},
+                              {"name": "Third", "role": "Featuring"},
+                              {"name": "Maker", "role": "Producer"}]},
+            {"type_": "track", "position": "2", "title": "Joined",
+             "artists": [{"name": "Someone", "join": "Feat."}, {"name": "Guest", "join": ""}]},
+            {"type_": "track", "position": "3", "title": "Alone"}
+        ]}"#;
+        let known = judge(record(json), "x".into(), None, "Album", &[]).unwrap();
+        let featured: Vec<Option<&str>> =
+            known.listed.iter().map(|listed| listed.featured.as_deref()).collect();
+        assert_eq!(featured, [Some("Guest, Other & Third"), Some("Guest"), None]);
     }
 
     #[test]

@@ -18,7 +18,7 @@ use crate::{
     names,
     region::Region,
     tags::Tags,
-    track_list::{self, CUT_AT, Listed, Ours},
+    track_list::{self, Listed, Ours},
 };
 
 /// A tag that can be fixed.
@@ -1311,17 +1311,14 @@ fn cut_titles(album: i64, songs: &[&Song], online: &Online) -> Option<Gap> {
                 .tags
                 .title
                 .as_deref()
-                .is_some_and(|t| t.chars().count() == CUT_AT && !t.ends_with([')', ']']))
+                .is_some_and(|t| track_list::is_cut_length(t) && !t.ends_with([')', ']']))
         })
         .collect();
-    let open = |title: &str| {
-        title.matches('(').count() > title.matches(')').count()
-            || title.matches('[').count() > title.matches(']').count()
-    };
     // One that ends inside brackets was cut for sure, and asked about even before anything says
     // how it goes on. A few of that length on one album are only asked about once their file
     // names say.
-    let opened = long.iter().any(|at| songs[*at].tags.title.as_deref().is_some_and(open));
+    let opened =
+        long.iter().any(|at| songs[*at].tags.title.as_deref().is_some_and(track_list::is_open));
     if !opened && long.len() < 2 {
         return None;
     }
@@ -1341,8 +1338,8 @@ fn cut_titles(album: i64, songs: &[&Song], online: &Online) -> Option<Gap> {
         }
     }
     let mut evidence = vec![format!(
-        "{} 30 characters long, where the oldest kind of tag cuts titles off.",
-        plural(long.len(), "title is", "titles are")
+        "{} where the oldest kind of tag cuts titles off, at 30 characters.",
+        plural(long.len(), "title stops", "titles stop")
     )];
     if filed > 0 {
         evidence.push(format!(
