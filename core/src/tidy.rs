@@ -205,14 +205,11 @@ pub struct Looked {
     /// By [`album_key`], in the order the sites were asked.
     pub answers: HashMap<String, Vec<Answer>>,
     pub sites: Vec<Site>,
-    /// Whether someone said yes to looking things up. Without it, a question only a lookup could
-    /// answer isn't asked.
-    pub allowed: bool,
 }
 
 impl Default for Looked {
     fn default() -> Self {
-        Self { answers: HashMap::new(), sites: vec![Site::MusicBrainz], allowed: false }
+        Self { answers: HashMap::new(), sites: vec![Site::MusicBrainz] }
     }
 }
 
@@ -223,7 +220,6 @@ struct Online<'a> {
     site: Option<Site>,
     /// Whether a site that can be asked hasn't been yet.
     can_ask: bool,
-    allowed: bool,
 }
 
 impl<'a> Online<'a> {
@@ -252,7 +248,7 @@ impl<'a> Online<'a> {
             None => (None, vec![None; songs.len()]),
         };
         let unasked = |site: &Site| !answers.iter().any(|answer| answer.site == *site);
-        Self { listing, site, can_ask: looked.sites.iter().any(unasked), allowed: looked.allowed }
+        Self { listing, site, can_ask: looked.sites.iter().any(unasked) }
     }
 
     /// Where what's listed came from, as a fix's source.
@@ -708,8 +704,7 @@ fn numbered(text: &str) -> Option<Numbered> {
 }
 
 /// A gap where each song gets a value of its own, which `changes` has. `about` is what its key is
-/// made of, which stays the same whatever is suggested, and `waits` says it's only worth asking
-/// once a lookup could fill it.
+/// made of, which stays the same whatever is suggested.
 struct PerSong {
     kind: Kind,
     question: &'static str,
@@ -721,11 +716,15 @@ struct PerSong {
 }
 
 impl PerSong {
+    /// Only once something suggests what goes there. Nothing is looked up for a question that
+    /// isn't asked.
     fn gap(self, album: i64) -> Option<Gap> {
-        if self.changes.is_empty() && !self.can_look_up {
-            return None;
-        }
-        Some(Gap {
+        (!self.changes.is_empty()).then(|| self.asked(album))
+    }
+
+    /// Even before anything suggests what goes there.
+    fn asked(self, album: i64) -> Gap {
+        Gap {
             key: key(self.kind, &album.to_string(), &self.about),
             kind: self.kind,
             album: Some(album),
@@ -739,7 +738,7 @@ impl PerSong {
             changes: self.changes,
             all: Vec::new(),
             source: self.source,
-        })
+        }
     }
 }
 
@@ -798,9 +797,7 @@ fn titles(album: i64, songs: &[&Song], online: &Online) -> Option<Gap> {
             },
             evidence,
             about,
-            can_look_up: listed < untitled.len()
-                && online.can_ask
-                && (online.allowed || !changes.is_empty()),
+            can_look_up: listed < untitled.len() && online.can_ask,
             changes,
             source: if listed > 0 { online.source() } else { "file" },
         }
@@ -880,6 +877,9 @@ fn cut_titles(album: i64, songs: &[&Song], online: &Online) -> Option<Gap> {
         title.matches('(').count() > title.matches(')').count()
             || title.matches('[').count() > title.matches(']').count()
     };
+    // One that ends inside brackets was cut for sure, and asked about even before anything says
+    // how it goes on. A few of that length on one album are only asked about once their file
+    // names say.
     let opened = long.iter().any(|at| songs[*at].tags.title.as_deref().is_some_and(open));
     if !opened && long.len() < 2 {
         return None;
@@ -912,18 +912,24 @@ fn cut_titles(album: i64, songs: &[&Song], online: &Online) -> Option<Gap> {
     evidence.extend(online.says(listed, long.len()).map(|says| {
         says.replace("lists them.", "lists them whole.").replace("lists it.", "lists it whole.")
     }));
+    if changes.is_empty() && !opened {
+        return None;
+    }
+    let can_look_up = listed + filed < long.len() && online.can_ask;
+    if changes.is_empty() && !can_look_up {
+        evidence.push("Nothing that was asked online lists them whole.".to_owned());
+    }
     let about = long.iter().map(|at| change(songs[*at], Field::Title, None)).collect();
-    PerSong {
+    let gap = PerSong {
         kind: Kind::CutTitles,
         question: "Were these titles cut short?",
         evidence,
         about,
-        // Only worth asking about without an answer, once looking it up is allowed.
-        can_look_up: listed + filed < long.len() && online.can_ask && online.allowed,
+        can_look_up,
         changes,
         source: if listed > 0 { online.source() } else { "file" },
-    }
-    .gap(album)
+    };
+    Some(gap.asked(album))
 }
 
 /// Songs without a track number, which their album's track list or their file names have.
@@ -979,10 +985,7 @@ fn numbers(album: i64, songs: &[&Song], online: &Online) -> Option<Gap> {
         },
         evidence,
         about,
-        // Without numbers in the file names, only a lookup can say, once that's allowed.
-        can_look_up: listed + filed < numberless.len()
-            && online.can_ask
-            && (online.allowed || !changes.is_empty()),
+        can_look_up: listed + filed < numberless.len() && online.can_ask,
         changes,
         source: if listed > 0 { online.source() } else { "file" },
     }
@@ -1242,7 +1245,6 @@ mod tests {
         let looked = Looked {
             answers: HashMap::from([(key, answers)]),
             sites: vec![Site::MusicBrainz, Site::Discogs],
-            allowed: true,
         };
         (library, looked)
     }
@@ -1363,7 +1365,6 @@ mod tests {
         let answers = vec![Answer { site: Site::MusicBrainz, known: Some(known) }];
         Looked {
             answers: HashMap::from([(album_key(&library.albums()[0]), answers)]),
-            allowed: true,
             ..Looked::default()
         }
     }
@@ -1398,24 +1399,37 @@ mod tests {
         assert_eq!(afters(gap, Field::Title), [Some("Ewige Nacht (Feat. Azad Chaker)")]);
         assert_eq!(gap.source, "file");
 
-        // Without the rest in its file name, it takes a lookup.
+        // Without the rest in its file name, one cut inside brackets is asked about anyway, and
+        // looked up when it comes up.
         let bare = [
             "x/a.mp3 | A | X | 2000 | Ewige Nacht (Feat. Azad Chaker",
             "x/b.mp3 | A | X | 2000 | Two",
         ];
         let library = minutes(&bare);
-        assert!(!found(&bare).iter().any(|(kind, ..)| *kind == Kind::CutTitles));
-        let looked = Looked { allowed: true, ..Looked::default() };
-        let waiting = gaps_of(&library, &looked);
-        let waiting = waiting.iter().find(|gap| gap.kind == Kind::CutTitles).unwrap();
-        assert!(waiting.can_look_up && waiting.changes.is_empty());
+        let asked = gaps_of(&library, &Looked::default());
+        let asked = asked.iter().find(|gap| gap.kind == Kind::CutTitles).unwrap();
+        assert!(asked.can_look_up && asked.changes.is_empty());
 
         let looked =
             listing(&library, &[("A", "Ewige Nacht (feat. Azad Chaker & Bo)"), ("A", "Two")]);
         let gaps = gaps_of(&library, &looked);
         let gap = gaps.iter().find(|gap| gap.kind == Kind::CutTitles).unwrap();
         assert_eq!(afters(gap, Field::Title), [Some("Ewige Nacht (feat. Azad Chaker & Bo)")]);
-        assert_eq!((gap.source, gap.key.clone()), ("musicbrainz", waiting.key.clone()));
+        assert_eq!((gap.source, gap.key.clone()), ("musicbrainz", asked.key.clone()));
+
+        // When nothing lists it whole, it says so, and can be skipped.
+        let looked = listing(&library, &[("A", "Something Else"), ("A", "Two")]);
+        let gaps = gaps_of(&library, &looked);
+        let gap = gaps.iter().find(|gap| gap.kind == Kind::CutTitles).unwrap();
+        assert!(!gap.can_look_up && gap.changes.is_empty());
+        assert!(gap.evidence.iter().any(|line| line.contains("Nothing that was asked")));
+
+        // A few of that length without brackets are only asked about once a file has the rest.
+        let even = [
+            "x/a.mp3 | A | X | 2000 | Rabbits Are Roadkill On Rt. 37",
+            "x/b.mp3 | A | X | 2000 | Narrative Of Soul Against Soul",
+        ];
+        assert!(!found(&even).iter().any(|(kind, ..)| *kind == Kind::CutTitles));
     }
 
     #[test]
@@ -1425,7 +1439,7 @@ mod tests {
             "x/02 Hijak - Dally.mp3 | Various Artists | X | 2000 |",
         ];
         let library = minutes(&songs);
-        let before = gaps_of(&library, &Looked { allowed: true, ..Looked::default() });
+        let before = gaps_of(&library, &Looked::default());
         let before = before.iter().find(|gap| gap.kind == Kind::NoTitles).unwrap();
         assert_eq!(
             afters(before, Field::Title),

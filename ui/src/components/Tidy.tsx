@@ -30,7 +30,6 @@ import { smallCover } from '@/lib/covers'
 import { count, number } from '@/lib/format'
 import { ago } from '@/lib/stars'
 import { useRun, type Places, type Sky } from '@/lib/state'
-import { isWaiting, toAsk } from '@/lib/tidy'
 import { cn } from '@/lib/utils'
 
 import { Cover } from './Cover'
@@ -83,8 +82,7 @@ export function TidyPage({
   onChange: () => void
 }) {
   const run = useRun()
-  const gaps = toAsk(tidy.gaps)
-  const waiting = tidy.gaps.filter((later) => isWaiting(later) && later.canLookUp)
+  const { gaps } = tidy
   const [gap] = gaps
   const next = gaps.slice(1, 4)
   /** What came of the last writing into files that didn't all work, until it's put away. */
@@ -124,23 +122,6 @@ export function TidyPage({
     },
     [onChange],
   )
-  /** Whether a waiting gap is being looked up quietly. One at a time, while nothing else is. */
-  const isQuiet = useRef(false)
-  useEffect(() => {
-    if (!tidy.lookups || isQuiet.current || looking !== null) return
-    const quiet = waiting.find((later) => !tried.current.has(later.key))
-    if (!quiet) return
-    tried.current.add(quiet.key)
-    isQuiet.current = true
-    // Nothing to say if it fails: it just isn't asked. Either way, on to the next.
-    api
-      .lookUp(quiet.key)
-      .catch(() => {})
-      .finally(() => {
-        isQuiet.current = false
-        onChange()
-      })
-  }, [tidy.lookups, waiting, looking, onChange])
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-3 pt-1 pb-8 wide:px-5">
@@ -160,13 +141,6 @@ export function TidyPage({
             : `${count(gaps.length, 'gap')} in your tags, the ones you’d notice first at the top.`}{' '}
           Fixes show in Tycho right away, and reach your files only when you apply them.
         </p>
-        {tidy.lookups && waiting.length > 0 && (
-          <p className="mt-1 flex items-center gap-2 text-[13px] text-muted-foreground">
-            <LoaderCircle className="size-3.5 animate-spin" />
-            Looking up {count(waiting.length, 'more album')} online, for their titles and track
-            numbers.
-          </p>
-        )}
       </div>
 
       {gap && justFixed && (

@@ -74,11 +74,7 @@ impl Lookups {
 /// The gaps, with what was looked up for them.
 fn gaps(tycho: &Tycho) -> Result<Vec<Gap>> {
     let skips = tycho.open_db()?.skips()?;
-    let looked = Looked {
-        answers: tycho.lookups.found().clone(),
-        sites: tycho.lookups.sites(),
-        allowed: tycho.lookups.allowed(),
-    };
+    let looked = Looked { answers: tycho.lookups.found().clone(), sites: tycho.lookups.sites() };
     Ok(tidy::gaps(&tycho.library(), &skips, &looked))
 }
 
