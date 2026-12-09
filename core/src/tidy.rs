@@ -756,12 +756,35 @@ fn from_listed(song: &Song, listed: &Listed, into: &mut Vec<Change>) {
     }
 }
 
+/// Who each untitled song is by and what it's called, where their file names say both, as on a
+/// mix of many artists: "01 L.D - Clock Watching.mp3". Only when most of them read that way, and
+/// name at least two artists, as "Artist - Title" by one artist is that artist's album.
+fn credited_in_files(songs: &[&Song], untitled: &[usize]) -> Vec<Option<(String, String)>> {
+    let mut credited: Vec<Option<(String, String)>> = vec![None; songs.len()];
+    for &at in untitled {
+        let Some((_, name)) = from_file(&songs[at].path) else { continue };
+        let Some((artist, title)) = name.split_once(" - ") else { continue };
+        let (artist, title) = (artist.trim(), title.trim());
+        if !artist.is_empty() && !title.is_empty() {
+            credited[at] = Some((artist.to_owned(), title.to_owned()));
+        }
+    }
+    let split = credited.iter().flatten().count();
+    let artists: HashSet<String> =
+        credited.iter().flatten().map(|(artist, _)| names::key(artist)).collect();
+    if split * 2 < untitled.len() || artists.len() < 2 {
+        return vec![None; songs.len()];
+    }
+    credited
+}
+
 /// Songs without titles, which show their file names, or titles that start with their number.
 /// Their album's track list says best what they're called, and their files otherwise.
 fn titles(album: i64, songs: &[&Song], online: &Online) -> Option<Gap> {
     let untitled: Vec<usize> =
         (0..songs.len()).filter(|at| songs[*at].tags.title.is_none()).collect();
     if !untitled.is_empty() {
+        let credited = credited_in_files(songs, &untitled);
         let mut changes = Vec::new();
         let mut listed = 0;
         for &at in &untitled {
@@ -769,6 +792,11 @@ fn titles(album: i64, songs: &[&Song], online: &Online) -> Option<Gap> {
             if let Some(entry) = online.listing[at] {
                 from_listed(song, entry, &mut changes);
                 listed += 1;
+            } else if let Some((artist, title)) = &credited[at] {
+                changes.push(change(song, Field::Title, Some(title.clone())));
+                if song.tags.artist.as_deref() != Some(artist.as_str()) {
+                    changes.push(change(song, Field::Artist, Some(artist.clone())));
+                }
             } else if let Some(title) = title_from_file(song) {
                 changes.push(change(song, Field::Title, Some(title)));
             }
@@ -787,6 +815,15 @@ fn titles(album: i64, songs: &[&Song], online: &Online) -> Option<Gap> {
             if untitled.len() == 1 { "name" } else { "names" },
             if untitled.len() == 1 { "shows" } else { "show" },
         )];
+        let by_file = credited.iter().flatten().count();
+        if by_file > 0 && listed < by_file {
+            let artists: HashSet<String> =
+                credited.iter().flatten().map(|(artist, _)| names::key(artist)).collect();
+            evidence.push(format!(
+                "Their file names say who each is by, {} in all, as on a mix.",
+                plural(artists.len(), "artist", "artists")
+            ));
+        }
         evidence.extend(online.says(listed, untitled.len()));
         return PerSong {
             kind: Kind::NoTitles,
@@ -1441,10 +1478,9 @@ mod tests {
         let library = minutes(&songs);
         let before = gaps_of(&library, &Looked::default());
         let before = before.iter().find(|gap| gap.kind == Kind::NoTitles).unwrap();
-        assert_eq!(
-            afters(before, Field::Title),
-            [Some("L.D - Clock Watching"), Some("Hijak - Dally")]
-        );
+        // Their files say who each is by, as on a mix.
+        assert_eq!(afters(before, Field::Title), [Some("Clock Watching"), Some("Dally")]);
+        assert_eq!(afters(before, Field::Artist), [Some("L.D"), Some("Hijak")]);
         assert!(before.can_look_up);
 
         let looked = listing(&library, &[("L.D", "Clock Watching"), ("Hijak", "Dally")]);
@@ -1456,6 +1492,35 @@ mod tests {
             (gap.source, gap.can_look_up, gap.key.clone()),
             ("musicbrainz", false, before.key.clone())
         );
+    }
+
+    #[test]
+    fn file_names_say_who_each_song_on_a_mix_is_by() {
+        let mix = [
+            "x/01 L.D - Clock Watching.mp3 | Revealomatic - No Bull Halfstep | Disc A | 2008 |",
+            "x/02 Hijak - Dally.mp3 | Revealomatic - No Bull Halfstep | Disc A | 2008 |",
+            "x/03 Kromestar feat. Leebra - Corrupshun.mp3 | Revealomatic - No Bull Halfstep | Disc A | 2008 |",
+        ];
+        let gaps = gaps_of(&library(&mix), &Looked::default());
+        let gap = gaps.iter().find(|gap| gap.kind == Kind::NoTitles).unwrap();
+        assert_eq!(
+            afters(gap, Field::Artist),
+            [Some("L.D"), Some("Hijak"), Some("Kromestar feat. Leebra")]
+        );
+        assert!(gap.evidence.iter().any(|line| line.contains("3 artists")), "{:?}", gap.evidence);
+
+        // One artist's names are titles, as before.
+        let theirs = [
+            "x/01 Someone - One Song.mp3 | Band | X | 2000 |",
+            "x/02 Someone - Another.mp3 | Band | X | 2000 |",
+        ];
+        let gaps = gaps_of(&library(&theirs), &Looked::default());
+        let gap = gaps.iter().find(|gap| gap.kind == Kind::NoTitles).unwrap();
+        assert_eq!(
+            afters(gap, Field::Title),
+            [Some("Someone - One Song"), Some("Someone - Another")]
+        );
+        assert!(afters(gap, Field::Artist).is_empty());
     }
 
     #[test]

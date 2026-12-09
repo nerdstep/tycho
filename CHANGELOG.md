@@ -4,8 +4,7 @@ Changes that people using Tycho will notice. Add a line under **Unreleased** as 
 
 ## Unreleased
 
-- **Tidy up reads track lists.** When you let Tycho look an album up, MusicBrainz and Discogs also say what its songs are called and where they go. That names untitled songs, takes numbers off titles, fills in missing track numbers, and on a compilation, each song's artist. A new question finds titles that old tags cut off at 30 characters, such as "Ewige Nacht (Feat. Azad Chaker", and makes them whole again, from the file name or the track list.
-
+- **Tidy up reads track lists.** When you let Tycho look an album up, MusicBrainz and Discogs also say what its songs are called and where they go. That names untitled songs, takes numbers off titles, fills in missing track numbers, and on a compilation, each song's artist. Untitled songs on a mix also take their artists from file names such as "01 L.D - Clock Watching.mp3". A new question finds titles that old tags cut off at 30 characters, such as "Ewige Nacht (Feat. Azad Chaker", and makes them whole again, from the file name or the track list.
 - **Rest and retire tracks.** The new **⋯** menu on each track, on an album, and next to the volume in the player can rest a track for 90 days or retire it. Shuffle and today's signal leave out both, and if the track is playing, Tycho skips to the next one. Playing an album skips its retired tracks, which also leave the star field, but they stay on their album, marked, so you can bring them back from the same menu. An album you retired shows in black and white, and **Resting** and **Retired** next to **Fading** list the albums with tracks you rested or retired. A retired track still plays if you pick it, and your files are never touched.
 
 ## 0.2.0 (2026-12-08)
