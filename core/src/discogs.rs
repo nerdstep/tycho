@@ -90,7 +90,7 @@ fn spelled(body: &str, name: &str) -> Result<Option<Known>> {
     let found: Artists = serde_json::from_str(body).context("Discogs answered with nonsense")?;
     let key = names::key(name);
     let artist = found.results.into_iter().find_map(|artist| {
-        let spelled = artist_of(&[Artist { name: artist.title, join: String::new() }]);
+        let spelled = plain(&artist.title).to_owned();
         (names::key(&spelled) == key).then_some((artist.id, spelled))
     });
     Ok(artist.map(|(id, spelled)| Known {
@@ -211,15 +211,17 @@ fn featured(track: &Track) -> Option<String> {
         let join = join.trim().to_lowercase();
         join.starts_with("feat") || join == "ft."
     };
+    // As this record credits them, which can be another name than Discogs knows them by: "Baba
+    // Saad" for "Saad".
     if let Some(at) = track.artists.iter().position(|artist| is_feat(&artist.join)) {
-        let them = artist_of(&track.artists[at + 1..]);
+        let them = joined(&track.artists[at + 1..], |artist| credited(&artist.name, &artist.anv));
         return Some(them).filter(|them| !them.is_empty());
     }
     let names: Vec<&str> = track
         .extraartists
         .iter()
         .filter(|credit| credit.role.trim().starts_with("Featuring"))
-        .map(|credit| plain(&credit.name))
+        .map(|credit| credited(&credit.name, &credit.anv))
         .collect();
     match names.as_slice() {
         [] => None,
@@ -256,9 +258,20 @@ fn tracks<'a>(list: &'a [Track], into: &mut Vec<&'a str>) {
 /// The artists as people would write them: "Atmos (2)" is Discogs's second Atmos, and an artist
 /// that was credited another way has a star. "Various" is a compilation.
 fn artist_of(artists: &[Artist]) -> String {
+    let by = joined(artists, |artist| plain(&artist.name));
+    if by == "Various" { "Various Artists".to_owned() } else { by }
+}
+
+/// A name as a record credits it, if it says, or else as Discogs knows them.
+fn credited<'a>(name: &'a str, anv: &'a str) -> &'a str {
+    if anv.trim().is_empty() { plain(name) } else { plain(anv) }
+}
+
+/// The artists, each named as `name` says, as they're joined.
+fn joined<'a>(artists: &'a [Artist], name: impl Fn(&'a Artist) -> &'a str) -> String {
     let mut by = String::new();
     for (at, artist) in artists.iter().enumerate() {
-        by.push_str(plain(&artist.name));
+        by.push_str(name(artist));
         let join = artist.join.trim();
         if at + 1 < artists.len() {
             match join {
@@ -267,7 +280,7 @@ fn artist_of(artists: &[Artist]) -> String {
             }
         }
     }
-    if by == "Various" { "Various Artists".to_owned() } else { by }
+    by
 }
 
 /// An artist's name without what Discogs adds: "Atmos (2)" is its second Atmos, and one credited
@@ -320,6 +333,9 @@ struct Record {
 #[derive(Deserialize)]
 struct Artist {
     name: String,
+    /// The name it's credited with on this record, when that's another.
+    #[serde(default)]
+    anv: String,
     #[serde(default)]
     join: String,
 }
@@ -351,6 +367,8 @@ struct Track {
 struct Credit {
     #[serde(default)]
     name: String,
+    #[serde(default)]
+    anv: String,
     #[serde(default)]
     role: String,
 }
@@ -424,7 +442,7 @@ mod tests {
     fn a_tracks_guests_are_those_it_features() {
         let json = r#"{"title": "Album", "artists": [{"name": "Someone"}], "tracklist": [
             {"type_": "track", "position": "1", "title": "Credited",
-             "extraartists": [{"name": "Guest (2)", "role": "Featuring"},
+             "extraartists": [{"name": "Saad", "anv": "Guest", "role": "Featuring"},
                               {"name": "Other*", "role": "Featuring"},
                               {"name": "Third", "role": "Featuring"},
                               {"name": "Maker", "role": "Producer"}]},

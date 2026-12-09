@@ -652,11 +652,12 @@ fn album_file(album: &Album, songs: &[&Song]) -> Option<(Vec<usize>, Gap)> {
     let (question, left) = match whole.len() {
         1 => (
             "Is this file the whole album in one?",
-            "Left out, it isn\u{2019}t shuffled or shown as a song. The file stays as it is.",
+            "Left out, it\u{2019}s no longer a song in Tycho. The file itself isn\u{2019}t touched.",
         ),
         _ => (
             "Are these files each a whole disc in one?",
-            "Left out, they aren\u{2019}t shuffled or shown as songs. The files stay as they are.",
+            "Left out, they\u{2019}re no longer songs in Tycho. The files themselves aren\u{2019}t \
+             touched.",
         ),
     };
     evidence.push(left.to_owned());
@@ -1347,7 +1348,7 @@ fn cut_titles(album: i64, songs: &[&Song], online: &Online) -> Option<Gap> {
         }
     }
     let mut evidence = vec![format!(
-        "{} where the oldest kind of tag cuts titles off, at 30 characters.",
+        "{} at 30 characters, where old tags cut titles off.",
         plural(long.len(), "title stops", "titles stop")
     )];
     if filed > 0 {
@@ -1361,10 +1362,10 @@ fn cut_titles(album: i64, songs: &[&Song], online: &Online) -> Option<Gap> {
     }));
     if let Some(site) = online.site.filter(|_| renamed > 0) {
         evidence.push(format!(
-            "{} has {} another way, which {} instead.",
+            "{} has its own {} for {}.",
             site.name(),
-            plural(renamed, "title", "titles"),
-            if renamed == 1 { "goes" } else { "go" }
+            if renamed == 1 { "title" } else { "titles" },
+            if long.len() == 1 { "it".to_owned() } else { format!("{renamed} of them") }
         ));
     }
     if changes.is_empty() && !opened {
@@ -1372,15 +1373,15 @@ fn cut_titles(album: i64, songs: &[&Song], online: &Online) -> Option<Gap> {
     }
     let can_look_up = listed + filed < long.len() && online.can_ask;
     if stripped > 0 {
-        let (they, were) =
-            if stripped == 1 { ("it loses", "it was") } else { ("they lose", "they were") };
         let titles = plural(stripped, "title", "titles");
+        let brackets = match stripped {
+            1 => "its cut-off bracket comes off",
+            _ => "their cut-off brackets come off",
+        };
         evidence.push(if can_look_up {
-            format!(
-                "Unless a lookup finds the rest of {titles}, {they} the brackets {were} cut inside."
-            )
+            format!("Unless a lookup finds the rest of {titles}, {brackets}.")
         } else {
-            format!("Nothing has the rest of {titles}, so {they} the brackets {were} cut inside.")
+            format!("Nothing has the rest of {titles}, so {brackets}.")
         });
     } else if changes.is_empty() && !can_look_up {
         evidence.push("Nothing that was asked online lists them whole.".to_owned());
@@ -2115,14 +2116,18 @@ mod tests {
         let gap = gaps.iter().find(|gap| gap.kind == Kind::CutTitles).unwrap();
         assert!(!gap.can_look_up);
         assert_eq!((afters(gap, Field::Title), gap.source), (vec![Some("Ewige Nacht")], "title"));
-        assert!(gap.evidence.iter().any(|line| line.contains("Nothing has the rest of 1 title")));
+        assert!(
+            gap.evidence.iter().any(
+                |line| line.contains("Nothing has the rest of 1 title, so its cut-off bracket")
+            )
+        );
 
         // Or the site's own title goes instead, when it goes on another way.
         let looked = listing(&library, &[("A", "Ewige Nacht (Remix)"), ("A", "Two")]);
         let gaps = gaps_of(&library, &looked);
         let gap = gaps.iter().find(|gap| gap.kind == Kind::CutTitles).unwrap();
         assert_eq!(afters(gap, Field::Title), [Some("Ewige Nacht (Remix)")]);
-        assert!(gap.evidence.iter().any(|line| line.contains("has 1 title another way")));
+        assert!(gap.evidence.iter().any(|line| line.contains("has its own title for it")));
 
         // A few of that length without brackets are only asked about once a file has the rest.
         let even = [

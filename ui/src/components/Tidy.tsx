@@ -54,7 +54,7 @@ const KINDS: Record<Gap['kind'], string> = {
   noTitles: 'No titles',
   numberedTitles: 'Numbers in titles',
   cutTitles: 'Titles cut short',
-  albumInArtist: 'Album name in the artist',
+  albumInArtist: 'Album name in the artist tag',
   cutAlbum: 'Album name cut short',
   albumFile: 'Album in one file',
   genres: 'Genres disagree',
@@ -999,9 +999,10 @@ function Consent({ onAllow, onCancel }: { onAllow: () => void; onCancel: () => v
       </h2>
       <div className="mt-3 space-y-2.5 text-muted-foreground">
         <p>
-          When your files don’t say when an album came out, or how an artist spells their name,
-          Tycho can ask <span className="text-foreground">MusicBrainz</span>, a free and open
-          encyclopedia of music.
+          When your files leave something out, such as when an album came out, what its songs are
+          called or how an artist spells their name, Tycho can ask{' '}
+          <span className="text-foreground">MusicBrainz</span>, a free and open encyclopedia of
+          music.
         </p>
         <p>
           It sends only names: the album’s and the artist’s. Nothing about you, and nothing about
@@ -1099,7 +1100,7 @@ function AddDiscogs({ onAdded, onCancel }: { onAdded: () => void; onCancel: () =
       {failed && <p className="mt-2 text-warning">{failed}</p>}
       <p className="mt-3 text-[13px] text-muted-foreground">
         Tycho sends Discogs an album’s title, its artist’s name, and the name of one of its songs.
-        The token stays on this PC, and Forget Discogs takes it away again.
+        The token stays on this PC. Turning off Ask Discogs too, in the menu, forgets it.
       </p>
       <div className="mt-5 flex justify-end gap-2">
         <Button variant="ghost" onClick={onCancel}>
@@ -1161,10 +1162,10 @@ function Found({
                     <p className="truncate text-[13px] text-muted-foreground">
                       {known.genres.length > 0
                         ? known.genres.slice(0, GENRES_SHOWN).join(', ')
-                        : 'Not what it’s filed under'}
+                        : 'No genres'}
                     </p>
                   ) : isArtist(known) ? null : known.year === null ? (
-                    <p className="text-[13px] text-muted-foreground">Not when it came out</p>
+                    <p className="text-[13px] text-muted-foreground">No year</p>
                   ) : (
                     matched &&
                     matched.of > 1 && (
