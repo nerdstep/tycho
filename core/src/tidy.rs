@@ -1325,6 +1325,10 @@ fn cut_titles(album: i64, songs: &[&Song], online: &Online) -> Option<Gap> {
     }
     let mut changes = Vec::new();
     let (mut listed, mut filed, mut renamed, mut stripped) = (0, 0, 0, 0);
+    // Whatever it's made whole from, its guests are written the usual way.
+    let retitled = |song: &Song, title: String| {
+        change(song, Field::Title, Some(track_list::with_feat(&title)))
+    };
     for &at in &long {
         let song = songs[at];
         let Some(title) = song.tags.title.as_deref() else { continue };
@@ -1332,18 +1336,18 @@ fn cut_titles(album: i64, songs: &[&Song], online: &Online) -> Option<Gap> {
         // The whole title, or else the site's own for the song, or else the title without the
         // brackets it was cut inside, as half a guest's name says nothing.
         if let Some(whole) = entry.and_then(|entry| entry.whole(title)) {
-            changes.push(change(song, Field::Title, Some(whole)));
+            changes.push(retitled(song, whole));
             listed += 1;
         } else if let Some(whole) =
             title_from_file(song).filter(|whole| track_list::is_cut(title, whole))
         {
-            changes.push(change(song, Field::Title, Some(whole)));
+            changes.push(retitled(song, whole));
             filed += 1;
         } else if let Some(theirs) = entry.and_then(|entry| entry.instead(title)) {
-            changes.push(change(song, Field::Title, Some(theirs)));
+            changes.push(retitled(song, theirs));
             renamed += 1;
         } else if let Some(kept) = track_list::without_cut(title) {
-            changes.push(change(song, Field::Title, Some(kept)));
+            changes.push(retitled(song, kept));
             stripped += 1;
         }
     }
@@ -2088,7 +2092,7 @@ mod tests {
         let library = minutes(&songs);
         let gaps = gaps(&library, &HashSet::new(), &Looked::default());
         let gap = gaps.iter().find(|gap| gap.kind == Kind::CutTitles).unwrap();
-        assert_eq!(afters(gap, Field::Title), [Some("Ewige Nacht (Feat. Azad Chaker)")]);
+        assert_eq!(afters(gap, Field::Title), [Some("Ewige Nacht (feat. Azad Chaker)")]);
         assert_eq!(gap.source, "file");
 
         // Without the rest in its file name, one cut inside brackets is asked about anyway, and

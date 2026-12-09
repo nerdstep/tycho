@@ -33,13 +33,12 @@ impl Listed {
         // Two guests can be the other way around: "Baba Saad and Bass Sultan Hengzt".
         let swapped = featured.split_once(" & ").map(|(one, other)| format!("{other} & {one}"));
         let guests = std::iter::once(featured).chain(swapped.as_deref());
-        // Written as the cut one is, which says the same in another case.
-        let words: Vec<&str> =
-            feat_written(cut).into_iter().chain(["feat.", "ft.", "featuring"]).collect();
+        // However the cut one wrote it, it's written "feat.", as is usual.
+        let words = ["feat.", "ft.", "featuring"];
         guests
             .flat_map(|guests| words.iter().map(move |word| (word, guests)))
-            .map(|(word, guests)| format!("{} ({word} {guests})", self.title))
-            .find(|whole| is_cut(cut, whole))
+            .find(|(word, guests)| is_cut(cut, &format!("{} ({word} {guests})", self.title)))
+            .map(|(_, guests)| format!("{} (feat. {guests})", self.title))
     }
 
     /// Its own title, with those it features, for a title cut inside brackets that goes on
@@ -53,21 +52,26 @@ impl Listed {
         }
         Some(match &self.featured {
             Some(featured) if !names::key(&self.title).contains(&names::key(featured)) => {
-                let word = feat_written(cut).unwrap_or("feat.");
-                format!("{} ({word} {featured})", self.title)
+                format!("{} (feat. {featured})", self.title)
             }
             _ => self.title.clone(),
         })
     }
 }
 
-/// How a title writes "feat.", if it does: "Feat." in "Ewige Nacht (Feat. Azad Chaker".
-fn feat_written(title: &str) -> Option<&str> {
+/// A title with its guests written the usual way: "Ewige Nacht (Feat. Azad Chaker)" and
+/// "Song (ft. Someone)" are "Ewige Nacht (feat. Azad Chaker)" and "Song (feat. Someone)".
+pub fn with_feat(title: &str) -> String {
     let lower = title.to_ascii_lowercase();
-    ["featuring", "feat.", "feat", "ft.", "ft"].into_iter().find_map(|word| {
-        let at = lower.find(&format!("({word} "))? + 1;
-        title.get(at..at + word.len())
-    })
+    for word in ["featuring", "feat.", "feat", "ft.", "ft"] {
+        for open in ['(', '['] {
+            if let Some(at) = lower.find(&format!("{open}{word} ")) {
+                let rest = &title[at + 1 + word.len()..];
+                return format!("{}{open}feat.{rest}", &title[..at]);
+            }
+        }
+    }
+    title.to_owned()
 }
 
 /// A title cut inside brackets, without them: "Wenn Wir Kommen (Feat. Baba Sa" is "Wenn Wir
@@ -263,18 +267,19 @@ mod tests {
     }
 
     #[test]
-    fn feat_is_written_as_the_cut_title_writes_it() {
+    fn guests_are_written_the_usual_way() {
         let mut entry = listed(&[("Ersguterjunge", 0)]).remove(0);
         entry.featured = Some("Baba Saad".into());
         let whole = entry.whole("Ersguterjunge (Feat. Baba Saad");
-        assert_eq!(whole.as_deref(), Some("Ersguterjunge (Feat. Baba Saad)"));
+        assert_eq!(whole.as_deref(), Some("Ersguterjunge (feat. Baba Saad)"));
         // And with two guests the other way around.
         let mut gangbang = listed(&[("Gangbang", 0)]).remove(0);
         gangbang.featured = Some("Bass Sultan Hengzt & Baba Saad".into());
         let whole = gangbang.whole("Gangbang (Feat. Baba Saad and");
-        assert_eq!(whole.as_deref(), Some("Gangbang (Feat. Baba Saad & Bass Sultan Hengzt)"));
-        assert_eq!(feat_written("Song (ft. Someone"), Some("ft."));
-        assert_eq!(feat_written("Defeated (Live"), None);
+        assert_eq!(whole.as_deref(), Some("Gangbang (feat. Baba Saad & Bass Sultan Hengzt)"));
+        assert_eq!(with_feat("Kors (Feat. Se Left Crowd)"), "Kors (feat. Se Left Crowd)");
+        assert_eq!(with_feat("Song [Ft Someone] (Remix)"), "Song [feat. Someone] (Remix)");
+        assert_eq!(with_feat("Defeated (Live)"), "Defeated (Live)");
     }
 
     #[test]
@@ -283,7 +288,7 @@ mod tests {
         skit.featured = Some("Se Left Crowd".into());
         let cut = "Kors (Feat. Se Left Crowd) (Sk";
         assert_eq!(skit.whole(cut), None);
-        assert_eq!(skit.instead(cut).as_deref(), Some("Kors (Skit) (Feat. Se Left Crowd)"));
+        assert_eq!(skit.instead(cut).as_deref(), Some("Kors (Skit) (feat. Se Left Crowd)"));
         // Another song, or a title that wasn't cut inside brackets.
         assert_eq!(skit.instead("Korsika (Feat. Se Left Crowd) ("), None);
         assert_eq!(skit.instead("Kors Kors Kors Kors Kors Kors K"), None);
@@ -296,7 +301,7 @@ mod tests {
         entry.featured = Some("Keak da Sneak & Turf Talk".into());
         assert_eq!(
             entry.whole("3 Freaks (Feat Keak Da Sneak a").as_deref(),
-            Some("3 Freaks (Feat Keak da Sneak & Turf Talk)")
+            Some("3 Freaks (feat. Keak da Sneak & Turf Talk)")
         );
         assert_eq!(entry.whole("3 Freaks (ft. Someone Else, an"), None);
         // Written with "and" where the site has "&", which is the same.
@@ -304,7 +309,7 @@ mod tests {
         anded.featured = Some("Azad & Bob Someone".into());
         assert_eq!(
             anded.whole("Feuersturm (Feat. Azad and Bob").as_deref(),
-            Some("Feuersturm (Feat. Azad & Bob Someone)")
+            Some("Feuersturm (feat. Azad & Bob Someone)")
         );
         let songs = ours(&[(Some("3 Freaks (Feat Keak Da Sneak a"), 0)]);
         assert_eq!(pair(&songs, std::slice::from_ref(&entry)), [Some(0)]);

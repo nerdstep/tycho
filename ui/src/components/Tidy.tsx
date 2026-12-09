@@ -88,6 +88,9 @@ const DONE_SHOWN = 3
 /** Whether a decision's fixes are all in the files, so nothing is left to do. */
 const isDone = (decision: Decision) => decision.applied === decision.fixes
 
+/** How wide the page's content is, which grows with the room it has. */
+const COLUMN = 'max-w-2xl @3xl:max-w-3xl @4xl:max-w-4xl'
+
 /** How many changes are shown before "and so many more". */
 const SHOWN = 6
 
@@ -151,7 +154,7 @@ export function TidyPage({
   )
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-3 pt-1 pb-8 wide:px-5">
+    <div className="@container min-h-0 flex-1 overflow-y-auto px-3 pt-1 pb-8 wide:px-5">
       <button
         type="button"
         onClick={onBack}
@@ -160,7 +163,7 @@ export function TidyPage({
         <ArrowLeft className="size-4.5" />
         Library
       </button>
-      <div className="mt-2 mb-5 max-w-2xl">
+      <div className={cn(COLUMN, 'mt-2 mb-5')}>
         <div className="flex items-center justify-between gap-2">
           <h1 className="text-2xl">Tidy up</h1>
           <Lookups
@@ -180,7 +183,12 @@ export function TidyPage({
       </div>
 
       {gap && justFixed && (
-        <p className="mb-2 flex max-w-2xl items-center gap-1.5 text-[13px] text-muted-foreground animate-in fade-in">
+        <p
+          className={cn(
+            COLUMN,
+            'mb-2 flex items-center gap-1.5 text-[13px] text-muted-foreground animate-in fade-in',
+          )}
+        >
           <Check className="size-4 shrink-0 text-data" />
           <span className="truncate">
             {said(justFixed)}
@@ -233,13 +241,13 @@ export function TidyPage({
           }
         />
       ) : (
-        <p className="max-w-2xl rounded-xl border bg-card p-6 text-muted-foreground">
+        <p className={cn(COLUMN, 'rounded-xl border bg-card p-6 text-muted-foreground')}>
           Every gap Tycho can find is fixed or skipped. It looks again whenever your music changes.
         </p>
       )}
 
       {next.length > 0 && (
-        <section aria-labelledby="next" className="mt-6 max-w-2xl">
+        <section aria-labelledby="next" className={cn(COLUMN, 'mt-6')}>
           <h2 id="next" className="mb-2 font-sans text-[13px] text-muted-foreground">
             After this
           </h2>
@@ -391,7 +399,7 @@ function Question({
   return (
     <section
       aria-labelledby="question"
-      className="max-w-2xl rounded-xl border bg-card p-4 wide:p-5"
+      className={cn(COLUMN, 'rounded-xl border bg-card p-4 wide:p-5')}
     >
       <p className="text-[13px] font-medium text-data">{KINDS[gap.kind]}</p>
       <h2 id="question" className="mt-1 text-xl text-balance">
@@ -602,16 +610,21 @@ function Changes({
         {shown.map((change) => (
           <li
             key={`${change.path} ${change.field}`}
-            className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2.5"
+            className="grid grid-cols-[minmax(0,2fr)_auto_minmax(0,3fr)] items-center gap-2.5"
           >
-            <span className={cn('truncate', change.before === null && 'text-muted-foreground')}>
+            <span
+              title={change.before ?? fileName(change.path)}
+              className={cn('truncate', change.before === null && 'text-muted-foreground')}
+            >
               {isMixed && (
                 <span className="mr-1.5 text-[13px] text-data">{FIELDS[change.field]}</span>
               )}
               {change.before ?? fileName(change.path)}
             </span>
             <ArrowRight className="size-4 text-muted-foreground" />
-            <span className="truncate font-medium">{change.after ?? '—'}</span>
+            <span title={change.after ?? undefined} className="truncate font-medium">
+              {change.after ?? '—'}
+            </span>
           </li>
         ))}
       </ul>
@@ -697,7 +710,7 @@ function Fixed({
     })
 
   return (
-    <section aria-labelledby="fixed" className="mt-8 max-w-2xl">
+    <section aria-labelledby="fixed" className={cn(COLUMN, 'mt-8')}>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <h2 id="fixed" className="text-lg">
           Fixed
@@ -909,7 +922,8 @@ function Result({
   return (
     <output
       className={cn(
-        'mt-6 block max-w-2xl rounded-xl border p-3.5',
+        'mt-6 block rounded-xl border p-3.5',
+        COLUMN,
         written.failed.length > 0 ? 'border-warning/40 bg-warning/5' : 'bg-card',
       )}
     >
