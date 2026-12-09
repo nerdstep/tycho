@@ -304,6 +304,8 @@ export const api = {
   /** If it works, Tycho closes and comes back as the new version. */
   installUpdate: () => invoke<void>('install_update'),
   openRelease: () => invoke<void>('open_release'),
+  /** As "Quit Tycho" in the tray does. */
+  quit: () => invoke<void>('quit'),
 }
 
 /** How loud each band of what's playing is about to be. */

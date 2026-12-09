@@ -148,6 +148,13 @@ fn reveal(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Quits, from the settings menu, as "Quit Tycho" in the tray does. The music stops, and what was
+/// listened to is saved first.
+#[tauri::command]
+pub fn quit(app: AppHandle) {
+    app.exit(0);
+}
+
 /// Opens a web page in the browser. Only Tycho's own: nothing from a page or a tag.
 pub fn open_web(url: &str) -> Result<()> {
     ensure!(url.starts_with("https://") && !url.contains(['"', ' ']), "That isn’t a web page.");

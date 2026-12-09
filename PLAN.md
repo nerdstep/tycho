@@ -152,7 +152,7 @@ Measured on the collection it's designed against, at first: 16 albums have no ye
 - **Other values the evidence points to** are offered too, to take with one click: the year a folder is named with, other years or genres the songs say, and other spellings.
 - **A fix is kept in Tycho first.** It's shown everywhere in Tycho straight away, and the file stays as it was. Fixes are undone one by one, or all at once.
 - **Applying fixes writes them into the files,** only when someone asks, after a list of every file and what will change in it. The list is by folder, with each file's name shortened by what all names in its folder start with, and under it each tag, what it says now and what it will say, the new value in bold. The tags they replace are kept, so applying can be undone too. Writing tags doesn't change a track's fingerprint, which is of the audio, so its history stays.
-  - **Each decision can be applied on its own, or all at once,** and the list says whether each is only in Tycho or in the files. Undoing an applied one writes the old tags back, after the same kind of list.
+  - **Each decision can be applied on its own, or all at once,** and the list says whether each is only in Tycho or in the files. Undoing an applied one writes the old tags back, after the same kind of list. Every decision only in Tycho is listed, as it still needs something, and of those in the files only the latest 3, with the rest a click away: the list grows with every answer.
   - **Every kind of tag in a file gets the fix,** so an older one can't still show the old value. Pictures and everything else stay as they were.
   - **A file is put back byte for byte** if writing fails halfway, or if its audio comes out any different, which its fingerprint shows. A file that's playing isn't written. Either way the fix stays in Tycho, and the list says why.
   - **The files are read again afterwards,** so the library has what they say now.
@@ -204,7 +204,7 @@ It's light or dark as the system has it, or as the **Theme** setting says: Syste
 - **Brightness** starts at full, and loses about two thirds of the way to its lowest, 35%, over 40 days. An uncharted cover has half its brightness, which could become a setting if people ask for one. In dark, a cover loses brightness toward black, and in light the same share toward white, as an old print fades, and it loses color in both.
 - **The player's cover of an uncharted track stays dim,** and lights up in one go, over 1.1 seconds, the moment the track is charted, with the star on the seek bar. It used to brighten a little every second as it was heard, which nobody noticed, and its transitions ran end to end, redrawing the window at the display's rate for as long as the track played.
 
-It has no playlists, tag editing, equalizer, skins or settings screen. The settings menu has only the theme and updates, and says which version of Tycho it is at the bottom, as in Tightbeam.
+It has no playlists, tag editing, equalizer, skins or settings screen. The settings menu has only the theme and updates, and ends with "Quit Tycho" and its version, as in ROCI and Tightbeam.
 
 ### The star field
 

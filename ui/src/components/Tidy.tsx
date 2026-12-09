@@ -73,6 +73,12 @@ const isArtist = (known: Known) => known.id.startsWith('artist/')
 /** What each site is called. */
 const SITES: Record<Site, string> = { musicBrainz: 'MusicBrainz', discogs: 'Discogs' }
 
+/** How many fixes that are in the files already are listed, the latest. */
+const DONE_SHOWN = 3
+
+/** Whether a decision's fixes are all in the files, so nothing is left to do. */
+const isDone = (decision: Decision) => decision.applied === decision.fixes
+
 /** How many changes are shown before "and so many more". */
 const SHOWN = 6
 
@@ -610,8 +616,16 @@ function Fixed({
 }) {
   const run = useRun()
   const [writing, setWriting] = useState<Writing | null>(null)
+  /** Whether every fix that's in the files is listed, not just the latest. */
+  const [isAll, setAll] = useState(false)
   const fixes = tidy.decisions.reduce((sum, decision) => sum + decision.fixes, 0)
   const applied = tidy.decisions.reduce((sum, decision) => sum + decision.applied, 0)
+  // What's only in Tycho still needs something, so it's all there. What's in the files is done.
+  const done = tidy.decisions.filter(isDone)
+  const hidden = isAll ? 0 : Math.max(0, done.length - DONE_SHOWN)
+  const shown = tidy.decisions.filter(
+    (decision) => !isDone(decision) || done.indexOf(decision) < done.length - hidden,
+  )
 
   /** Shows what would be written first. Undoing what's only in Tycho needs nothing written. */
   const ask = (at: number | null, undoing: boolean) =>
@@ -652,8 +666,8 @@ function Fixed({
       </div>
 
       <ul className="divide-y rounded-xl border bg-card">
-        {tidy.decisions.map((decision) => {
-          const inFiles = decision.applied === decision.fixes
+        {shown.map((decision) => {
+          const inFiles = isDone(decision)
           return (
             <li key={decision.at} className="flex items-center gap-3 py-1.5 pr-1.5 pl-3.5">
               {inFiles ? (
@@ -685,6 +699,11 @@ function Fixed({
           )
         })}
       </ul>
+      {(hidden > 0 || (isAll && done.length > DONE_SHOWN)) && (
+        <Button variant="ghost" size="sm" className="mt-1.5" onClick={() => setAll(!isAll)}>
+          {isAll ? 'Show fewer' : `Show ${number(hidden)} more in your files`}
+        </Button>
+      )}
 
       {writing && (
         <Review
