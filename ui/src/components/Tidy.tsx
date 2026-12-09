@@ -489,6 +489,12 @@ function Question({
               ? `For ${count(songs, 'song')}.`
               : `Changes ${count(gap.changes.length, 'tag')} on ${count(songs, 'song')}.`}
           </p>
+          {/* Shown apart, so taking the answer is agreeing to them too. */}
+          {gap.suggestion !== null && gap.kept.length > 0 && (
+            <div className="mt-3.5">
+              <Changes changes={gap.kept} heading="And whatever the answer" labelled />
+            </div>
+          )}
         </div>
       )}
 
@@ -520,13 +526,22 @@ function Question({
 }
 
 /** What would change, for gaps where each song gets its own value. */
-function Changes({ changes }: { changes: Change[] }) {
+function Changes({
+  changes,
+  heading = 'Suggested',
+  labelled = false,
+}: {
+  changes: Change[]
+  heading?: string
+  /** Whether each says which tag it is anyway. */
+  labelled?: boolean
+}) {
   const shown = changes.slice(0, SHOWN)
   // Which tag each is, when it's more than one kind, so taking it is agreeing to all of them.
-  const isMixed = new Set(changes.map((change) => change.field)).size > 1
+  const isMixed = labelled || new Set(changes.map((change) => change.field)).size > 1
   return (
     <div>
-      <span className="mb-1.5 block text-[13px] text-muted-foreground">Suggested</span>
+      <span className="mb-1.5 block text-[13px] text-muted-foreground">{heading}</span>
       <ul className="space-y-1">
         {shown.map((change) => (
           <li
@@ -731,9 +746,14 @@ function Review({
             <p className="mb-1.5 truncate text-[13px] text-muted-foreground" title={folder}>
               {fileName(folder)}
             </p>
-            <ul className="space-y-2.5">
+            <ul className="space-y-3">
               {paths.map((path) => (
-                <FileChanges key={path} path={path} planned={files.get(path) ?? []} />
+                <FileChanges
+                  key={path}
+                  path={path}
+                  name={shortName(path, paths)}
+                  planned={files.get(path) ?? []}
+                />
               ))}
             </ul>
           </li>
@@ -752,23 +772,43 @@ function Review({
   )
 }
 
-/** The tags of one file that would be written. */
-function FileChanges({ path, planned }: { path: string; planned: Planned[] }) {
+/** A file's name without its extension. */
+const bare = (path: string) => fileName(path).replace(/\.[^.]+$/, '')
+
+/**
+ * A file's name as it's listed with the others in its folder: without its extension, or what all
+ * of their names start with, such as "Destination Goa 5 - ".
+ */
+function shortName(path: string, all: string[]) {
+  const names = all.map(bare)
+  let shared = names[0] ?? ''
+  for (const name of names) {
+    while (!name.startsWith(shared)) shared = shared.slice(0, -1)
+  }
+  // Only up to where a part ends, so a name isn't cut in the middle of a word.
+  const end = shared.lastIndexOf(' - ')
+  const cut = names.length > 1 && end > 0 ? end + 3 : 0
+  return bare(path).slice(cut) || bare(path)
+}
+
+/** The tags of one file that would be written: what each says now, and what it will say. */
+function FileChanges({ path, name, planned }: { path: string; name: string; planned: Planned[] }) {
   return (
     <li>
-      <p className="truncate font-medium" title={path}>
-        {fileName(path)}
+      <p className="truncate text-[13px] text-muted-foreground" title={path}>
+        {name}
       </p>
-      <ul className="space-y-0.5">
+      <ul className="mt-0.5 space-y-0.5 border-l-2 pl-3">
         {planned.map((one) => (
-          <li
-            key={one.field}
-            className="grid grid-cols-[7rem_minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-[13px]"
-          >
-            <span className="text-muted-foreground">{FIELDS[one.field]}</span>
-            <span className="truncate text-muted-foreground">{one.from ?? '—'}</span>
-            <ArrowRight className="size-3.5 text-muted-foreground" />
-            <span className="truncate">{one.to ?? '—'}</span>
+          <li key={one.field} className="flex min-w-0 items-baseline gap-2">
+            <span className="w-24 shrink-0 text-[13px] text-muted-foreground">
+              {FIELDS[one.field]}
+            </span>
+            <span className="flex min-w-0 items-baseline gap-1.5">
+              <span className="truncate text-muted-foreground">{one.from ?? '—'}</span>
+              <ArrowRight className="size-3.5 shrink-0 self-center text-muted-foreground" />
+              <span className="truncate font-medium">{one.to ?? '—'}</span>
+            </span>
           </li>
         ))}
       </ul>

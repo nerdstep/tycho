@@ -176,6 +176,9 @@ export interface Gap {
   /** What each site said when it was looked up, in the order they were asked. */
   found: Answer[]
   changes: Change[]
+  /** What comes with the answer whatever it is, such as a song's own artist moving out of the
+   * album artist tag. They're in `changes` too. */
+  kept: Change[]
   /** Where the suggestion came from, such as "folder" or "discogs". */
   source: string
 }

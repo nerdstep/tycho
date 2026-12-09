@@ -166,6 +166,10 @@ pub struct Gap {
     /// changes the right ones. Empty when that's the same as `changes`.
     #[serde(skip)]
     pub all: Vec<Change>,
+    /// Changes that come with the answer whatever it is, such as a song's own artist moving out of
+    /// the album artist tag before the album is credited to someone else. They're in `changes`
+    /// too, and shown apart, so taking the answer is agreeing to them as well.
+    pub kept: Vec<Change>,
     /// Where the suggestion came from: the album, a folder, a title, a file, or the artist.
     pub source: &'static str,
 }
@@ -179,8 +183,10 @@ impl Gap {
         let about = if self.all.is_empty() { &self.changes } else { &self.all };
         about
             .iter()
+            .filter(|change| !self.kept.contains(change))
             .map(|change| Change { after: value.clone(), ..change.clone() })
             .filter(|change| change.before != change.after)
+            .chain(self.kept.iter().cloned())
             .collect()
     }
 
@@ -354,7 +360,7 @@ fn credited(album: &Album, songs: &[&Song], known: &Known) -> Option<Gap> {
         return None;
     }
     let after = Some(known.artist.clone());
-    let changes: Vec<Change> = songs
+    let mut changes: Vec<Change> = songs
         .iter()
         .flat_map(|song| {
             let is_theirs = |field: Field| {
@@ -371,12 +377,37 @@ fn credited(album: &Album, songs: &[&Song], known: &Known) -> Option<Gap> {
     if changes.is_empty() {
         return None;
     }
-    let evidence = vec![format!(
+    // A song whose own artist is only in its album artist tag would lose it, so it moves to its
+    // artist tag, whatever the album is credited to.
+    let kept: Vec<Change> = if various {
+        songs
+            .iter()
+            .filter(|song| song.tags.artist.is_none())
+            .filter_map(|song| {
+                let own = song.tags.album_artist.clone()?;
+                let is_someone = !["variousartists", "various", "va"].contains(&&*names::key(&own));
+                is_someone.then(|| change(song, Field::Artist, Some(own)))
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let mut evidence = vec![format!(
         "Its songs are on a record {} credits to {}, not {}.",
         known.site.name(),
         known.artist,
         album.artist
     )];
+    if !kept.is_empty() {
+        evidence.push(format!(
+            "{} who made {} only in {} album artist tag, so that moves to {} artist tag.",
+            plural(kept.len(), "song says", "songs say"),
+            if kept.len() == 1 { "it" } else { "them" },
+            if kept.len() == 1 { "its" } else { "their" },
+            if kept.len() == 1 { "its" } else { "their" },
+        ));
+    }
+    changes.extend(kept.iter().cloned());
     Some(Gap {
         key: key(Kind::Artist, &album_key(album), &changes),
         kind: Kind::Artist,
@@ -390,10 +421,8 @@ fn credited(album: &Album, songs: &[&Song], known: &Known) -> Option<Gap> {
         found: vec![Answer { site: known.site, known: Some(known.clone()) }],
         changes,
         all: Vec::new(),
-        source: match known.site {
-            Site::MusicBrainz => "musicbrainz",
-            Site::Discogs => "discogs",
-        },
+        kept,
+        source: source_of(known.site),
     })
 }
 
@@ -495,6 +524,7 @@ fn album_in_artist(album: &Album, songs: &[&Song]) -> Option<Gap> {
         found: Vec::new(),
         changes,
         all: Vec::new(),
+        kept: Vec::new(),
         source: "artist",
     })
 }
@@ -644,6 +674,7 @@ fn years(album: &Album, songs: &[&Song]) -> Option<Gap> {
             found: Vec::new(),
             changes,
             all: Vec::new(),
+            kept: Vec::new(),
             source,
         });
     }
@@ -718,6 +749,7 @@ fn agreement(album: i64, songs: &[&Song], field: Field) -> Option<Gap> {
         found: Vec::new(),
         changes,
         all,
+        kept: Vec::new(),
         source: "album",
     })
 }
@@ -795,6 +827,7 @@ impl PerSong {
             found: Vec::new(),
             changes: self.changes,
             all: Vec::new(),
+            kept: Vec::new(),
             source: self.source,
         }
     }
@@ -1156,6 +1189,7 @@ fn spellings(library: &Library, looked: &Looked) -> Vec<Gap> {
             found: Vec::new(),
             changes,
             all,
+            kept: Vec::new(),
             source: "artist",
         });
         let answers = looked.answers.get(&artist_key(key_of)).map_or(&[][..], Vec::as_slice);
@@ -1383,6 +1417,39 @@ mod tests {
         assert_eq!((artist.kind, artist.suggestion.as_deref()), (Kind::Artist, Some("Atmos")));
         assert_eq!(artist.changes.len(), 3);
         assert!(artist.changes.iter().all(|change| change.field == Field::Artist));
+    }
+
+    #[test]
+    fn a_songs_own_artist_moves_out_of_the_album_artist_tag_first() {
+        // As Destination Goa 5 was: no artist tags, and each song's in its album artist tag.
+        let (library, mut looked) = grounded();
+        let mut songs: Vec<Song> = library.albums()[0]
+            .songs
+            .iter()
+            .map(|(_, id)| library.song(*id).unwrap().clone())
+            .collect();
+        for (song, own) in songs.iter_mut().zip(["Miranda", "Crop Circles", "X-Frame"]) {
+            song.tags.album_artist = Some(own.into());
+            song.tags.artist = None;
+        }
+        let library = Library::new(songs);
+        let key = album_key(&library.albums()[0]);
+        let mut answers = looked.answers.drain().next().unwrap().1;
+        if let Some(known) = answers[1].known.as_mut() {
+            known.artist = "Various Artists".into();
+        }
+        looked.answers.insert(key, answers);
+
+        let gap = gaps_of(&library, &looked).into_iter().find(|g| g.kind == Kind::Artist).unwrap();
+        assert_eq!(gap.suggestion.as_deref(), Some("Various Artists"));
+        let moved: Vec<_> = gap.kept.iter().map(|c| c.after.as_deref().unwrap()).collect();
+        assert_eq!(moved, ["Miranda", "Crop Circles", "X-Frame"]);
+        assert!(gap.kept.iter().all(|c| c.field == Field::Artist && c.before.is_none()));
+        assert!(gap.evidence.iter().any(|line| line.contains("moves to their artist tag")));
+        // Whatever the album is credited to, the songs keep who made them.
+        let other = gap.changes_with("Goa Compilations");
+        assert_eq!(other.iter().filter(|c| c.field == Field::Artist).count(), 3);
+        assert!(other.iter().any(|c| c.after.as_deref() == Some("Goa Compilations")));
     }
 
     #[test]
