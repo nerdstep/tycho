@@ -538,6 +538,8 @@ pub fn gaps(library: &Library, skipped: &HashSet<String>, looked: &Looked) -> Ve
     let mut credits = Vec::new();
     // Asked before anything else about their album, as fixing its artists would hide them.
     let mut named = Vec::new();
+    // Everyone the library has songs by, to finish a guest's name that was cut short.
+    let artists = artists_of(library);
     for album in library.albums() {
         if album.loose {
             continue;
@@ -573,7 +575,7 @@ pub fn gaps(library: &Library, skipped: &HashSet<String>, looked: &Looked) -> Ve
             found.extend(numbers(album.id, &songs, &online));
         }
         found.extend(titles(album.id, &songs, &online));
-        found.extend(cut_titles(album.id, &songs, &online));
+        found.extend(cut_titles(album.id, &songs, &online, &artists));
     }
     found.extend(spellings(library, looked));
     found.retain(|gap| !skipped.contains(&gap.key));
@@ -1304,7 +1306,7 @@ fn titles(album: i64, songs: &[&Song], online: &Online) -> Option<Gap> {
 /// Titles that the oldest kind of tag cut off at 30 characters: one that ends inside brackets, or
 /// a few of that length on one album. What follows comes from the track list, or from the file
 /// name if that has it.
-fn cut_titles(album: i64, songs: &[&Song], online: &Online) -> Option<Gap> {
+fn cut_titles(album: i64, songs: &[&Song], online: &Online, artists: &[String]) -> Option<Gap> {
     // One that ends with its brackets closed is whole: "Burn It Down (Tom Swoon Remix)".
     let long: Vec<usize> = (0..songs.len())
         .filter(|at| {
@@ -1324,7 +1326,7 @@ fn cut_titles(album: i64, songs: &[&Song], online: &Online) -> Option<Gap> {
         return None;
     }
     let mut changes = Vec::new();
-    let (mut listed, mut filed, mut renamed, mut stripped) = (0, 0, 0, 0);
+    let (mut listed, mut filed, mut renamed, mut finished, mut stripped) = (0, 0, 0, 0, 0);
     // Whatever it's made whole from, its guests are written the usual way.
     let retitled = |song: &Song, title: String| {
         change(song, Field::Title, Some(track_list::with_feat(&title)))
@@ -1346,6 +1348,9 @@ fn cut_titles(album: i64, songs: &[&Song], online: &Online) -> Option<Gap> {
         } else if let Some(theirs) = entry.and_then(|entry| entry.instead(title)) {
             changes.push(retitled(song, theirs));
             renamed += 1;
+        } else if let Some(guested) = with_guests_finished(title, artists) {
+            changes.push(retitled(song, guested));
+            finished += 1;
         } else if let Some(kept) = track_list::without_cut(title) {
             changes.push(retitled(song, kept));
             stripped += 1;
@@ -1376,6 +1381,17 @@ fn cut_titles(album: i64, songs: &[&Song], online: &Online) -> Option<Gap> {
         return None;
     }
     let can_look_up = listed + filed < long.len() && online.can_ask;
+    if finished > 0 {
+        evidence.push(match finished {
+            1 => "1 was cut inside a guest\u{2019}s name, which an artist in your library \
+                  completes."
+                .to_owned(),
+            _ => format!(
+                "{finished} were cut inside guests\u{2019} names, which artists in your library \
+                 complete."
+            ),
+        });
+    }
     if stripped > 0 {
         let titles = plural(stripped, "title", "titles");
         let brackets = match stripped {
@@ -1405,6 +1421,72 @@ fn cut_titles(album: i64, songs: &[&Song], online: &Online) -> Option<Gap> {
         },
     };
     Some(gap.asked(album))
+}
+
+/// Everyone the library has songs by, as their tags spell them, each once.
+fn artists_of(library: &Library) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut artists = Vec::new();
+    for album in library.albums() {
+        for song in library.songs_of(album) {
+            for name in [&song.tags.artist, &song.tags.album_artist].into_iter().flatten() {
+                if seen.insert(names::key(name)) {
+                    artists.push(name.clone());
+                }
+            }
+        }
+    }
+    artists
+}
+
+/// A title cut inside the names of its guests, with the last finished by the one artist in the
+/// library whose name it's the start of, and written the usual way: "Supermodel Ft. (Ghostface
+/// Kill" is "Supermodel (feat. Ghostface Killah)", where the library has songs by Ghostface
+/// Killah. A guest's name that's whole stays: "NYC Everything Ft. (Method Man" is "NYC
+/// Everything (feat. Method Man)". What follows the cut is lost, so more guests than these may
+/// have been there.
+fn with_guests_finished(title: &str, artists: &[String]) -> Option<String> {
+    let at = title.rfind(['(', '['])?;
+    if title[at..].contains([')', ']']) {
+        return None;
+    }
+    let inside = title[at + 1..].trim();
+    let start = &title[..at];
+    // Its guests follow a "feat." inside the brackets, or one just before them.
+    let lower = inside.to_lowercase();
+    let word =
+        ["featuring ", "feat. ", "feat ", "ft. ", "ft "].into_iter().find(|w| lower.starts_with(w));
+    let (start, guests) = match word {
+        Some(word) => (start.trim_end(), inside[word.len()..].trim()),
+        None if track_list::unfeatured(start) != start.trim_end() => {
+            (track_list::unfeatured(start), inside)
+        }
+        None => return None,
+    };
+    let joined = guests.replace(" and ", " & ").replace(", ", " & ");
+    let mut them: Vec<&str> = joined.split(" & ").map(str::trim).collect();
+    // Cut just after "and" or "&", the last guest is gone altogether.
+    let last = them.pop()?;
+    let last = last.trim_end_matches(" and").trim_end_matches([' ', '&', ',']);
+    let key = names::key(last);
+    if key.len() < 3 {
+        return None;
+    }
+    let exact = artists.iter().find(|artist| names::key(artist) == key);
+    let started: Vec<&String> =
+        artists.iter().filter(|artist| names::key(artist).starts_with(&key)).collect();
+    let finished = match (exact, started.as_slice()) {
+        (Some(artist), _) => artist.as_str(),
+        (None, [artist]) => artist.as_str(),
+        _ => return None,
+    };
+    them.push(finished);
+    let guests = match them.as_slice() {
+        [one] => (*one).to_owned(),
+        [most @ .., last] => format!("{} & {last}", most.join(", ")),
+        [] => return None,
+    };
+    Some(format!("{start} (feat. {guests})"))
 }
 
 /// Songs without a track number, which their album's track list or their file names have.
@@ -1896,6 +1978,29 @@ mod tests {
         let mut song = song(id, text);
         song.tags.duration_ms = ms;
         song
+    }
+
+    #[test]
+    fn a_guests_name_cut_short_is_finished_by_an_artist_in_the_library() {
+        let artists: Vec<String> =
+            ["Ghostface Killah", "Method Man", "Method Man & Redman", "Baba Saad", "Bob", "Bobby"]
+                .map(String::from)
+                .to_vec();
+        let finished = |title: &str| with_guests_finished(title, &artists);
+        let ghost = finished("Supermodel Ft. (Ghostface Kill");
+        assert_eq!(ghost.as_deref(), Some("Supermodel (feat. Ghostface Killah)"));
+        // A whole name stays, even when another starts with it.
+        let nyc = finished("NYC Everything Ft. (Method Man");
+        assert_eq!(nyc.as_deref(), Some("NYC Everything (feat. Method Man)"));
+        let gangbang = finished("Gangbang (Feat. Baba Saad and");
+        assert_eq!(gangbang.as_deref(), Some("Gangbang (feat. Baba Saad)"));
+        let two = finished("Ewige Nacht (Feat. Baba Saad, Ghostf");
+        assert_eq!(two.as_deref(), Some("Ewige Nacht (feat. Baba Saad & Ghostface Killah)"));
+        // Nobody, or more than one, whose name it starts.
+        assert_eq!(finished("Cold World Ft. (Inspectah Deck"), None);
+        assert_eq!(finished("Feuersturm (Feat. Azad and Bo"), None);
+        // Brackets that aren't guests.
+        assert_eq!(finished("Never Again (Bonus Track"), None);
     }
 
     fn gaps_of(library: &Library, looked: &Looked) -> Vec<Gap> {

@@ -86,7 +86,7 @@ pub fn without_cut(title: &str) -> Option<String> {
 
 /// The start of a title without the "Ft." it ends with, which said who came next: "NYC
 /// Everything Ft. (Method Man" starts "NYC Everything".
-fn unfeatured(start: &str) -> &str {
+pub fn unfeatured(start: &str) -> &str {
     let start = start.trim_end();
     let Some((rest, last)) = start.rsplit_once(' ') else { return start };
     let is_feat =
