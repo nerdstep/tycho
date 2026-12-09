@@ -1,8 +1,17 @@
 import { Button } from '@nerdstep/medina/ui/button'
 import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from '@nerdstep/medina/ui/dropdown-menu'
+import {
   ArrowLeft,
   ArrowRight,
   Check,
+  Ellipsis,
   ExternalLink,
   FileCheck,
   Globe,
@@ -33,6 +42,7 @@ import { useRun, type Places, type Sky } from '@/lib/state'
 import { cn } from '@/lib/utils'
 
 import { Cover } from './Cover'
+import { IconButton } from './IconButton'
 
 /** What each kind of gap is called, for people. */
 const KINDS: Record<Gap['kind'], string> = {
@@ -102,7 +112,7 @@ export function TidyPage({
   const justFixed = answered && latest && latest.at !== answered.after ? latest : null
   /** The gap being looked up online, and the one waiting for a yes to that. */
   const [looking, setLooking] = useState<string | null>(null)
-  const [asking, setAsking] = useState<string | null>(null)
+  const [asking, setAsking] = useState<{ key: string | null } | null>(null)
   /** Whether Discogs's token is being given, and for which gap, to look it up right after. */
   const [addingDiscogs, setAddingDiscogs] = useState<{ key: string | null } | null>(null)
   /** Why the last lookup didn't work, for the gap it was for. */
@@ -135,7 +145,16 @@ export function TidyPage({
         Library
       </button>
       <div className="mt-2 mb-5 max-w-2xl">
-        <h1 className="text-2xl">Tidy up</h1>
+        <div className="flex items-center justify-between gap-2">
+          <h1 className="text-2xl">Tidy up</h1>
+          <Lookups
+            tidy={tidy}
+            onAllow={() => setAsking({ key: null })}
+            onStop={() => run(() => api.allowLookups(false).then(onChange))}
+            onAddDiscogs={() => setAddingDiscogs({ key: null })}
+            onForgetDiscogs={() => run(() => api.setDiscogs(null).then(onChange))}
+          />
+        </div>
         <p className="mt-1 text-muted-foreground">
           {gaps.length === 0
             ? 'Nothing left to tidy.'
@@ -166,7 +185,7 @@ export function TidyPage({
           discogs={tidy.discogs}
           isLooking={looking === gap.key}
           lookupFailed={failed?.key === gap.key ? failed.why : null}
-          onLookUp={() => (tidy.lookups ? lookUp(gap.key, true) : setAsking(gap.key))}
+          onLookUp={() => (tidy.lookups ? lookUp(gap.key, true) : setAsking({ key: gap.key }))}
           onLookUpByItself={() => lookUp(gap.key)}
           onSearch={(on) => run(() => api.searchFor(gap.key, on))}
           onAddDiscogs={() => setAddingDiscogs({ key: gap.key })}
@@ -222,24 +241,6 @@ export function TidyPage({
         </section>
       )}
 
-      {tidy.lookups && (
-        <p className="mt-3 max-w-2xl text-[13px] text-muted-foreground">
-          When your files don’t say, Tycho looks albums and artists up at MusicBrainz
-          {tidy.discogs && ' and Discogs'}.{' '}
-          {tidy.discogs ? (
-            <TextButton onClick={() => run(() => api.setDiscogs(null).then(onChange))}>
-              Forget Discogs
-            </TextButton>
-          ) : (
-            <TextButton onClick={() => setAddingDiscogs({ key: null })}>Ask Discogs too</TextButton>
-          )}
-          {' · '}
-          <TextButton onClick={() => run(() => api.allowLookups(false).then(onChange))}>
-            Stop that
-          </TextButton>
-        </p>
-      )}
-
       {addingDiscogs && (
         <AddDiscogs
           onAdded={() => {
@@ -255,12 +256,12 @@ export function TidyPage({
       {asking && (
         <Consent
           onAllow={() => {
-            const key = asking
+            const { key } = asking
             setAsking(null)
             run(async () => {
               await api.allowLookups(true)
               onChange()
-              lookUp(key)
+              if (key) lookUp(key)
             })
           }}
           onCancel={() => setAsking(null)}
@@ -819,6 +820,47 @@ function Result({
 
 const folderOf = (path: string) => path.split(/[\\/]/).slice(0, -1).join('\\')
 
+/** Whether things are looked up online, and where, as switches in a menu. */
+function Lookups({
+  tidy,
+  onAllow,
+  onStop,
+  onAddDiscogs,
+  onForgetDiscogs,
+}: {
+  tidy: Tidy
+  /** Asks first, saying what's sent. */
+  onAllow: () => void
+  onStop: () => void
+  /** Asks for a token first. */
+  onAddDiscogs: () => void
+  onForgetDiscogs: () => void
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<IconButton icon={Ellipsis} label="Looking things up" />} />
+      <DropdownMenuContent align="end" className="w-auto min-w-60">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>When your files don’t say</DropdownMenuLabel>
+          <DropdownMenuCheckboxItem
+            checked={tidy.lookups}
+            onCheckedChange={(on) => (on ? onAllow() : onStop())}
+          >
+            Look things up at MusicBrainz
+          </DropdownMenuCheckboxItem>
+          <DropdownMenuCheckboxItem
+            checked={tidy.discogs}
+            disabled={!tidy.lookups}
+            onCheckedChange={(on) => (on ? onAddDiscogs() : onForgetDiscogs())}
+          >
+            Ask Discogs too
+          </DropdownMenuCheckboxItem>
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
 /** Asks, once, whether things may be looked up online, and says exactly what that sends. */
 function Consent({ onAllow, onCancel }: { onAllow: () => void; onCancel: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -846,7 +888,7 @@ function Consent({ onAllow, onCancel }: { onAllow: () => void; onCancel: () => v
           It sends only names: the album’s and the artist’s. Nothing about you, and nothing about
           what you listen to.
         </p>
-        <p>You can stop it again at any time, at the bottom of Tidy up.</p>
+        <p>You can stop it again at any time, in the menu at the top of Tidy up.</p>
       </div>
       <div className="mt-5 flex justify-end gap-2">
         <Button variant="ghost" onClick={onCancel}>

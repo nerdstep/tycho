@@ -318,26 +318,29 @@ pub fn album_key(album: &Album) -> String {
     format!("{}|{}", album.artist_key, names::key(&album.title))
 }
 
-/// What looking an album up online found, which goes into its gap: a year to suggest, or why
-/// there isn't one, and whether another site could still be asked.
+/// What looking an album up online found, which goes into its gap: the year it came out, as the
+/// suggestion, with what the library said before among the alternatives, or why there isn't one,
+/// and whether another site could still be asked.
 fn looked_up(gap: &mut Gap, answers: &[Answer], sites: &[Site]) {
     if !gap.can_look_up {
         return;
     }
     gap.found = answers.to_vec();
-    for answer in answers {
-        let Some(year) = answer.known.as_ref().and_then(|known| known.year) else { continue };
-        if gap.suggestion.is_none() {
-            gap.suggestion = Some(year.to_string());
-            gap.changes = gap.changes_with(&year.to_string());
-            gap.source = match answer.site {
-                Site::MusicBrainz => "musicbrainz",
-                Site::Discogs => "discogs",
-            };
+    let dated = answers.iter().find_map(|answer| Some((answer.site, answer.known.as_ref()?.year?)));
+    if let Some((site, year)) = dated {
+        let year = year.to_string();
+        if gap.suggestion.as_deref() != Some(year.as_str()) {
+            if let Some(before) = gap.suggestion.take() {
+                gap.alternatives.insert(0, before);
+            }
+            gap.alternatives.retain(|other| *other != year);
+            gap.changes = gap.changes_with(&year);
+            gap.suggestion = Some(year);
         }
+        gap.source = source_of(site);
     }
     let unasked = |site: &Site| !answers.iter().any(|answer| answer.site == *site);
-    gap.can_look_up = gap.suggestion.is_none() && sites.iter().any(unasked);
+    gap.can_look_up = dated.is_none() && sites.iter().any(unasked);
 }
 
 /// An album found online by its songs, which is credited to someone else there.
@@ -710,7 +713,8 @@ fn agreement(album: i64, songs: &[&Song], field: Field) -> Option<Gap> {
         suggestion: Some(best),
         alternatives,
         open: true,
-        can_look_up: false,
+        // When the songs disagree on the year, when it came out settles it.
+        can_look_up: kind == Kind::Years,
         found: Vec::new(),
         changes,
         all,
@@ -1617,6 +1621,50 @@ mod tests {
         }
         let gaps = gaps_of(&Library::new(songs), &Looked::default());
         assert!(!gaps.iter().any(|gap| gap.kind == Kind::AlbumInArtist));
+    }
+
+    #[test]
+    fn when_it_came_out_settles_years_that_disagree() {
+        let songs = [
+            "(2008) Cross/a.mp3 | Justice | Cross | 2007 | a",
+            "(2008) Cross/b.mp3 | Justice | Cross | 2007 | b",
+            "(2008) Cross/c.mp3 | Justice | Cross | 2008 | c",
+        ];
+        let library = library(&songs);
+        let before = gaps_of(&library, &Looked::default()).remove(0);
+        assert_eq!((before.kind, before.can_look_up), (Kind::Years, true));
+        let known = |year| Known {
+            site: Site::MusicBrainz,
+            title: "Cross".into(),
+            artist: "Justice".into(),
+            year: Some(year),
+            id: "release-group/x".into(),
+            matched: None,
+            listed: Vec::new(),
+        };
+        let answered = |year| {
+            let answers = vec![Answer { site: Site::MusicBrainz, known: Some(known(year)) }];
+            let looked = Looked {
+                answers: HashMap::from([(album_key(&library.albums()[0]), answers)]),
+                ..Looked::default()
+            };
+            gaps_of(&library, &looked).remove(0)
+        };
+        // The site's year wins, and what the songs said stays to take instead.
+        let gap = answered(2008);
+        assert_eq!(gap.suggestion.as_deref(), Some("2008"));
+        assert_eq!(
+            (gap.alternatives.clone(), gap.source),
+            (vec!["2007".to_owned()], "musicbrainz")
+        );
+        assert_eq!(gap.changes.len(), 2);
+        assert!(!gap.can_look_up);
+        // Agreeing, it stays.
+        let gap = answered(2007);
+        assert_eq!(
+            (gap.suggestion.as_deref(), gap.alternatives.clone()),
+            (Some("2007"), vec!["2008".to_owned()])
+        );
     }
 
     #[test]
