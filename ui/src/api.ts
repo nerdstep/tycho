@@ -176,6 +176,8 @@ export interface Gap {
   open: boolean
   /** Whether looking it up online might fill it, which it hasn't been yet. */
   canLookUp: boolean
+  /** A site that can still be asked for a second opinion, which isn't asked by itself. */
+  canCheck: Site | null
   /** What each site said when it was looked up, in the order they were asked. */
   found: Answer[]
   changes: Change[]

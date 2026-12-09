@@ -225,10 +225,10 @@ pub fn look_up(tycho: State<'_, Tycho>, key: String) -> Result<TidyView, String>
                     break;
                 }
             }
-        } else if gap.can_look_up {
+        } else if gap.can_look_up || gap.can_check.is_some() {
             let album = album_of(&tycho, &gap)?;
             let artist = album.artist.as_deref();
-            for site in tycho.lookups.sites() {
+            for site in tidy::asking_order(gap.kind, &tycho.lookups.sites()) {
                 let asked = tycho
                     .lookups
                     .found()

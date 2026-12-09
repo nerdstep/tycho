@@ -162,6 +162,9 @@ pub struct Gap {
     pub open: bool,
     /// Whether looking it up online might fill it, which it hasn't been yet.
     pub can_look_up: bool,
+    /// A site that can still be asked for a second opinion, which isn't asked by itself as the
+    /// question comes up: MusicBrainz, once Discogs has said what an album's genre is.
+    pub can_check: Option<Site>,
     /// What each site said when it was looked up, in the order they were asked.
     pub found: Vec<Answer>,
     /// What taking the suggestion would change.
@@ -367,19 +370,30 @@ fn suggest(gap: &mut Gap, value: String) {
 /// its genre. Of the genres its songs say, the one that's the same as the first of the site's
 /// that any is, or else in the same family, becomes the suggestion: an album filed under
 /// "Electronic" first and "Rock" second is "Dance & DJ" rather than "Alternative Rock". A genre
-/// the songs have goes before the site's, so the library keeps its own names for them. When none
-/// is near, the site's first genre is offered as the first alternative.
+/// the songs have goes before the site's, so the library keeps its own names for them, and the
+/// site's first genre is offered as the first alternative.
 fn genred(gap: &mut Gap, answers: &[Answer], sites: &[Site]) {
     if !gap.can_look_up {
         return;
     }
+    let order = asking_order(Kind::Genres, sites);
+    let at = |site: Site| order.iter().position(|other| *other == site);
     gap.found = answers.to_vec();
-    let filed = answers.iter().find_map(|answer| {
+    gap.found.sort_by_key(|answer| at(answer.site));
+    let unasked: Vec<Site> = order
+        .iter()
+        .copied()
+        .filter(|site| !answers.iter().any(|answer| answer.site == *site))
+        .collect();
+    let filed = gap.found.iter().find_map(|answer| {
         let known = answer.known.as_ref()?;
-        (!known.genres.is_empty()).then_some((answer.site, &known.genres))
+        (!known.genres.is_empty()).then(|| (answer.site, known.genres.clone()))
     });
-    let unasked = |site: &Site| !answers.iter().any(|answer| answer.site == *site);
-    gap.can_look_up = filed.is_none() && sites.iter().any(unasked);
+    // The first site is asked whatever the others said, and the rest until one has genres. Then
+    // the rest are a second opinion.
+    let first_unasked = order.first().is_some_and(|site| unasked.contains(site));
+    gap.can_look_up = first_unasked || (filed.is_none() && !unasked.is_empty());
+    gap.can_check = if gap.can_look_up { None } else { unasked.first().copied() };
     let Some((site, genres)) = filed else { return };
     let ours: Vec<String> = gap.suggestion.iter().chain(&gap.alternatives).cloned().collect();
     let agreed = genres.iter().find_map(|genre| {
@@ -389,18 +403,26 @@ fn genred(gap: &mut Gap, answers: &[Answer], sites: &[Site]) {
             || ours.iter().find(|ours| region != Region::Other && Region::of(ours) == region);
         same.or_else(near)
     });
-    match agreed.cloned() {
-        Some(genre) => {
-            suggest(gap, genre);
-            gap.source = source_of(site);
-        }
-        None => {
-            let theirs = capitalized(&genres[0]);
-            if !ours.contains(&theirs) {
-                gap.alternatives.insert(0, theirs);
-            }
-        }
+    if let Some(genre) = agreed.cloned() {
+        suggest(gap, genre);
+        gap.source = source_of(site);
     }
+    // The site's own name for it is one click away, as it can say it better than the tags.
+    let theirs = capitalized(&genres[0]);
+    if !ours.iter().any(|ours| names::key(ours) == names::key(&theirs)) {
+        gap.alternatives.insert(0, theirs);
+    }
+}
+
+/// The order the sites are asked in about a gap: about a genre, Discogs first, as each of its
+/// records has a few genres someone chose, where MusicBrainz has what a few people voted for,
+/// 15 genres for *Recharged*. About anything else, MusicBrainz first, as it needs no token.
+pub fn asking_order(kind: Kind, sites: &[Site]) -> Vec<Site> {
+    let mut sites = sites.to_vec();
+    if kind == Kind::Genres {
+        sites.sort_by_key(|site| *site != Site::Discogs);
+    }
+    sites
 }
 
 /// A genre as MusicBrainz spells it, "drum and bass", as tags spell them: "Drum and Bass".
@@ -490,6 +512,7 @@ fn credited(album: &Album, songs: &[&Song], known: &Known) -> Option<Gap> {
         alternatives: Vec::new(),
         open: true,
         can_look_up: false,
+        can_check: None,
         found: vec![Answer { site: known.site, known: Some(known.clone()) }],
         changes,
         all: Vec::new(),
@@ -610,6 +633,7 @@ fn cut_album(album: &Album, songs: &[&Song]) -> Option<Gap> {
         alternatives: Vec::new(),
         open: true,
         can_look_up: false,
+        can_check: None,
         found: Vec::new(),
         changes,
         all: Vec::new(),
@@ -654,6 +678,7 @@ fn album_in_artist(album: &Album, songs: &[&Song]) -> Option<Gap> {
         alternatives: Vec::new(),
         open: true,
         can_look_up: false,
+        can_check: None,
         found: Vec::new(),
         changes,
         all: Vec::new(),
@@ -835,6 +860,7 @@ fn years(album: &Album, songs: &[&Song]) -> Option<Gap> {
             alternatives: other.map(|other| other.to_string()).into_iter().collect(),
             open: true,
             can_look_up,
+            can_check: None,
             found: Vec::new(),
             changes,
             all: Vec::new(),
@@ -910,6 +936,7 @@ fn agreement(album: i64, songs: &[&Song], field: Field) -> Option<Gap> {
         open: true,
         // When the songs disagree, when it came out or what it's filed under settles it.
         can_look_up: true,
+        can_check: None,
         found: Vec::new(),
         changes,
         all,
@@ -988,6 +1015,7 @@ impl PerSong {
             alternatives: Vec::new(),
             open: false,
             can_look_up: self.can_look_up,
+            can_check: None,
             found: Vec::new(),
             changes: self.changes,
             all: Vec::new(),
@@ -1350,6 +1378,7 @@ fn spellings(library: &Library, looked: &Looked) -> Vec<Gap> {
             suggestion: Some(best),
             open: true,
             can_look_up: !looked.sites.is_empty(),
+            can_check: None,
             found: Vec::new(),
             changes,
             all,
@@ -1633,11 +1662,32 @@ mod tests {
         // The first of the site's genres that one of the songs' is near decides.
         let rock = filed(&[(Site::Discogs, Some(&["Rock", "Electronic", "Dubstep"]))]);
         assert_eq!(rock.suggestion.as_deref(), Some("Alternative Rock"));
-        assert_eq!(rock.alternatives, ["Dance & DJ"]);
+        assert_eq!(rock.alternatives, ["Rock", "Dance & DJ"]);
         assert_eq!((rock.changes.len(), rock.source, rock.can_look_up), (3, "discogs", false));
+        // MusicBrainz is a second opinion, which isn't asked by itself.
+        assert_eq!(rock.can_check, Some(Site::MusicBrainz));
         let electronic = filed(&[(Site::Discogs, Some(&["Electronic", "Rock"]))]);
         assert_eq!(electronic.suggestion.as_deref(), Some("Dance & DJ"));
+        assert_eq!(electronic.alternatives, ["Electronic", "Alternative Rock"]);
         assert_eq!((electronic.changes.len(), electronic.source), (1, "discogs"));
+    }
+
+    #[test]
+    fn discogs_decides_a_genre_before_musicbrainz() {
+        // MusicBrainz was asked first, for the year, and Discogs is still to be.
+        let asked = filed(&[(Site::MusicBrainz, Some(&["alternative rock"]))]);
+        assert!(asked.can_look_up && asked.can_check.is_none());
+        let both = filed(&[
+            (Site::MusicBrainz, Some(&["alternative rock"])),
+            (Site::Discogs, Some(&["Electronic"])),
+        ]);
+        assert_eq!((both.suggestion.as_deref(), both.source), (Some("Dance & DJ"), "discogs"));
+        assert_eq!((both.can_look_up, both.can_check), (false, None));
+        assert_eq!(both.found[0].site, Site::Discogs);
+        assert_eq!(
+            asking_order(Kind::Years, &[Site::MusicBrainz, Site::Discogs])[0],
+            Site::MusicBrainz
+        );
     }
 
     #[test]
@@ -1645,7 +1695,7 @@ mod tests {
         let jazz = filed(&[(Site::MusicBrainz, Some(&["free jazz"]))]);
         assert_eq!(jazz.suggestion.as_deref(), Some("Dance & DJ"));
         assert_eq!(jazz.alternatives, ["Free Jazz", "Alternative Rock"]);
-        assert_eq!((jazz.source, jazz.can_look_up), ("album", false));
+        assert_eq!(jazz.source, "album");
         assert_eq!(capitalized("drum and bass"), "Drum and Bass");
         assert_eq!(capitalized("Drum n Bass"), "Drum n Bass");
     }

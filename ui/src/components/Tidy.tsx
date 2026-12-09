@@ -422,7 +422,7 @@ function Question({
         genres={gap.kind === 'genres'}
         onShow={onShowFound}
       />
-      {gap.canLookUp &&
+      {(gap.canLookUp || gap.canCheck !== null) &&
         (isLooking ? (
           <p className="mt-2 flex items-center gap-2 text-data">
             <LoaderCircle className="size-4 animate-spin" />
@@ -432,7 +432,11 @@ function Question({
           <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
             <Button variant="outline" size="sm" onClick={onLookUp}>
               <Globe />
-              {lookupFailed ? 'Try again' : 'Look it up online'}
+              {lookupFailed
+                ? 'Try again'
+                : gap.canLookUp || gap.canCheck === null
+                  ? 'Look it up online'
+                  : `Check ${SITES[gap.canCheck]} too`}
             </Button>
             {lookupFailed && <span className="text-warning">{lookupFailed}</span>}
           </div>
