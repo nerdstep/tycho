@@ -164,6 +164,7 @@ export interface Gap {
     | 'albumInArtist'
     | 'cutAlbum'
     | 'albumFile'
+    | 'guests'
     | 'genres'
     | 'noNumbers'
   album: number | null

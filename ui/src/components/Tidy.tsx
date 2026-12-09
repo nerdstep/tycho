@@ -57,6 +57,7 @@ const KINDS: Record<Gap['kind'], string> = {
   albumInArtist: 'Album name in the artist tag',
   cutAlbum: 'Album name cut short',
   albumFile: 'Album in one file',
+  guests: 'Guests written another way',
   genres: 'Genres disagree',
   noNumbers: 'No track numbers',
 }
@@ -600,7 +601,9 @@ function Changes({
   /** Whether each says which tag it is anyway. */
   labelled?: boolean
 }) {
-  const shown = changes.slice(0, SHOWN)
+  /** Every change, as taking the answer is agreeing to all of them. */
+  const [isAll, setAll] = useState(false)
+  const shown = isAll ? changes : changes.slice(0, SHOWN)
   // Which tag each is, when it's more than one kind, so taking it is agreeing to all of them.
   const isMixed = labelled || new Set(changes.map((change) => change.field)).size > 1
   return (
@@ -630,7 +633,14 @@ function Changes({
       </ul>
       {changes.length > SHOWN && (
         <p className="mt-1 text-[13px] text-muted-foreground">
-          and {number(changes.length - SHOWN)} more
+          {isAll ? (
+            <TextButton onClick={() => setAll(false)}>Show fewer</TextButton>
+          ) : (
+            <>
+              and {number(changes.length - SHOWN)} more ·{' '}
+              <TextButton onClick={() => setAll(true)}>Show all</TextButton>
+            </>
+          )}
         </p>
       )}
     </div>

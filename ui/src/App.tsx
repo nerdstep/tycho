@@ -23,6 +23,7 @@ import { Results } from './components/Results'
 import { Settings } from './components/Settings'
 import { StarField } from './components/StarField'
 import { TidyPage } from './components/Tidy'
+import { count } from './lib/format'
 import {
   RunContext,
   useLibrary,
@@ -161,7 +162,7 @@ export function App() {
                 {(tidy.gaps.length > 0 || tidy.decisions.length > 0) && (
                   <Button
                     variant="outline"
-                    aria-label={`Tidy up, ${tidy.gaps.length} gaps`}
+                    aria-label={`Tidy up, ${count(tidy.gaps.length, 'gap')}`}
                     aria-pressed={tidying}
                     title={tidying ? 'Back to the library' : 'Tidy up'}
                     className="h-10 gap-2 px-3 aria-pressed:border-data/50 aria-pressed:bg-muted"

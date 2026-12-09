@@ -76,6 +76,52 @@ pub fn with_feat(title: &str) -> String {
     title.to_owned()
 }
 
+/// A title with its guests written the usual way, "Song (feat. Someone)", if it writes them
+/// another way: "Song Ft. (Someone)", "Song (Featuring Someone)" or "Song ft. Someone (Remix)".
+/// One that ends inside brackets was cut short, which is another question.
+pub fn usual_guests(title: &str) -> Option<String> {
+    if is_open(title) {
+        return None;
+    }
+    let lower = title.to_ascii_lowercase();
+    let words = ["featuring", "feat.", "feat", "ft.", "ft"];
+    // The word before the brackets.
+    for word in words {
+        for open in ['(', '['] {
+            let written = format!(" {word} {open}");
+            if let Some(at) = lower.find(&written) {
+                let rest = &title[at + written.len()..];
+                return Some(format!("{} {open}feat. {rest}", &title[..at]));
+            }
+        }
+    }
+    // Another way inside the brackets.
+    let bracketed = with_feat(title);
+    if bracketed != title {
+        return Some(bracketed);
+    }
+    // No brackets, up to the next ones if there are any.
+    for word in words {
+        let written = format!(" {word} ");
+        let Some(at) = lower.find(&written) else { continue };
+        let before = title[..at].trim_end();
+        let inside = before.matches(['(', '[']).count() > before.matches([')', ']']).count();
+        // "50 Ft. Queenie" is a song's name.
+        if before.is_empty() || inside || before.ends_with(|c: char| c.is_ascii_digit()) {
+            continue;
+        }
+        let rest = &title[at + written.len()..];
+        // Up to the next brackets, or a " - " that goes on about the song.
+        let end = [" (", " [", " - "].iter().filter_map(|stop| rest.find(stop)).min();
+        let end = end.unwrap_or(rest.len());
+        let (guests, after) = rest.split_at(end);
+        if !guests.trim().is_empty() {
+            return Some(format!("{before} (feat. {}){after}", guests.trim()));
+        }
+    }
+    None
+}
+
 /// A title cut inside brackets, without them: "Wenn Wir Kommen (Feat. Baba Sa" is "Wenn Wir
 /// Kommen", and "Kors (Feat. Se Left Crowd) (Sk" is "Kors (Feat. Se Left Crowd)".
 pub fn without_cut(title: &str) -> Option<String> {
@@ -280,6 +326,29 @@ mod tests {
         let songs = ours(&[(Some("Hoffnung Stirbt Zuletzt (Feat."), 0)]);
         assert_eq!(pair(&songs, &theirs), [Some(0)]);
         assert_eq!(fit(&songs, &theirs), (1, true));
+    }
+
+    #[test]
+    fn guests_written_another_way_are_written_the_usual_way() {
+        let usual = |title: &str| usual_guests(title);
+        assert_eq!(
+            usual("Da Rockwilder Ft. (Redman)").as_deref(),
+            Some("Da Rockwilder (feat. Redman)")
+        );
+        assert_eq!(usual("Song (Featuring Someone)").as_deref(), Some("Song (feat. Someone)"));
+        assert_eq!(usual("Song [Ft Someone]").as_deref(), Some("Song [feat. Someone]"));
+        let unbracketed = usual("Song ft. Someone & Other (Remix)");
+        assert_eq!(unbracketed.as_deref(), Some("Song (feat. Someone & Other) (Remix)"));
+        assert_eq!(usual("Song Feat Someone").as_deref(), Some("Song (feat. Someone)"));
+        let remix = usual("Ghosts 'n' Stuff feat. Rob Swire - Nero Remix");
+        assert_eq!(remix.as_deref(), Some("Ghosts 'n' Stuff (feat. Rob Swire) - Nero Remix"));
+        // Already usual, a name, a word inside another, or cut short.
+        assert_eq!(usual("Song (feat. Someone)"), None);
+        assert_eq!(usual("50 Ft. Queenie"), None);
+        assert_eq!(usual("Defeat the Purpose"), None);
+        assert_eq!(usual("Feat of Strength"), None);
+        assert_eq!(usual("Song (Remix ft. Someone)"), None);
+        assert_eq!(usual("Supermodel Ft. (Ghostface Kill"), None);
     }
 
     #[test]

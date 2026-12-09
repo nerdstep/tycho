@@ -149,6 +149,10 @@ _Avoid_: Tracklist, listing
 Said of a title that the oldest kind of tag cut off at 30 characters: "Ewige Nacht (Feat. Azad Chaker".
 _Avoid_: Truncated
 
+**Guest**:
+An artist a song features, besides its own. A title names them the usual way as "Song (feat. Someone)".
+_Avoid_: Featured artist, feature
+
 **Album in one file**:
 A file that holds a whole album, or a whole disc of a set, beside its songs as files of their own, as a CD ripped with a cue sheet often is. It's as long as the other songs in its folder together.
 _Avoid_: Image, rip

@@ -141,6 +141,9 @@ pub enum Kind {
     /// One file holds the whole album, beside its songs as files of their own, as a CD ripped
     /// with a cue sheet often is: "The Eminem Show.flac".
     AlbumFile,
+    /// Titles that write their guests another way than "Song (feat. Someone)", across the
+    /// library: "Da Rockwilder Ft. (Redman)", "Song ft. Someone".
+    Guests,
 }
 
 /// Something the tags leave out or disagree on, and what Tycho suggests.
@@ -214,10 +217,14 @@ impl Gap {
             Kind::NoTitles | Kind::NumberedTitles | Kind::CutTitles => "Titles",
             Kind::NoNumbers => "Track numbers",
             Kind::AlbumFile => "Album in one file",
+            Kind::Guests => "Guests",
         };
         let album = self.album.and_then(|id| library.album(id)).map(|album| album.title.clone());
         if self.kind == Kind::AlbumFile {
             return format!("{} in one file", album.unwrap_or_default());
+        }
+        if self.kind == Kind::Guests {
+            return format!("Guests in {}", plural(self.changes.len(), "title", "titles"));
         }
         let value = value.or(self.suggestion.as_deref()).unwrap_or_default();
         // A spelling is of the artist, as it's spelled now.
@@ -591,6 +598,8 @@ pub fn gaps(library: &Library, skipped: &HashSet<String>, looked: &Looked) -> Ve
             Kind::NoNumbers => 1.0,
             // One very long song, which shuffle can play.
             Kind::AlbumFile => 4.0,
+            // Asked after everything else, at the end.
+            Kind::Guests => 0.0,
         };
         // One that waits for a lookup changes nothing yet.
         kind * (1.0 + (gap.changes.len().max(1) as f64).ln())
@@ -605,6 +614,8 @@ pub fn gaps(library: &Library, skipped: &HashSet<String>, looked: &Looked) -> Ve
         let first = found.iter().position(|other| other.album == gap.album);
         found.insert(first.unwrap_or(found.len()), gap);
     }
+    // How guests are written is only a matter of style, so it comes last.
+    found.extend(guests(library).filter(|gap| !skipped.contains(&gap.key)));
     found
 }
 
@@ -1423,6 +1434,60 @@ fn cut_titles(album: i64, songs: &[&Song], online: &Online, artists: &[String]) 
     Some(gap.asked(album))
 }
 
+/// Every title in the library that writes its guests another way than "Song (feat. Someone)", in
+/// one question, as it's a matter of style that's the same for every album.
+fn guests(library: &Library) -> Option<Gap> {
+    let (mut changes, mut usual) = (Vec::new(), 0);
+    let mut albums = HashSet::new();
+    for album in library.albums() {
+        for song in library.songs_of(album) {
+            let Some(title) = song.tags.title.as_deref() else { continue };
+            match track_list::usual_guests(title) {
+                Some(written) => {
+                    changes.push(change(song, Field::Title, Some(written)));
+                    albums.insert(album.id);
+                }
+                None if title.contains("(feat. ") || title.contains("[feat. ") => usual += 1,
+                None => {}
+            }
+        }
+    }
+    if changes.is_empty() {
+        return None;
+    }
+    let mut evidence = vec![format!(
+        "{} on {} {} their guests another way than \u{201c}Song (feat. Someone)\u{201d}.",
+        plural(changes.len(), "title", "titles"),
+        plural(albums.len(), "album", "albums"),
+        if changes.len() == 1 { "writes" } else { "write" },
+    )];
+    if usual > 0 {
+        evidence.push(format!(
+            "{} {} them that way already, as most sites and players do.",
+            plural(usual, "title", "titles"),
+            if usual == 1 { "writes" } else { "write" },
+        ));
+    }
+    Some(Gap {
+        key: key(Kind::Guests, "library", &changes),
+        kind: Kind::Guests,
+        album: None,
+        question: "Should guests be written the usual way?".to_owned(),
+        evidence,
+        suggestion: None,
+        alternatives: Vec::new(),
+        open: false,
+        can_look_up: false,
+        can_check: None,
+        found: Vec::new(),
+        changes,
+        all: Vec::new(),
+        kept: Vec::new(),
+        source: "title",
+        leaves_out: Vec::new(),
+    })
+}
+
 /// Everyone the library has songs by, as their tags spell them, each once.
 fn artists_of(library: &Library) -> Vec<String> {
     let mut seen = HashSet::new();
@@ -1978,6 +2043,27 @@ mod tests {
         let mut song = song(id, text);
         song.tags.duration_ms = ms;
         song
+    }
+
+    #[test]
+    fn guests_written_another_way_are_one_question_asked_last() {
+        let songs = [
+            "x/1.mp3 | A | X | 2000 | Da Rockwilder Ft. (Redman)",
+            "x/2.mp3 | A | X | 2000 | Apollo Kids (feat. Raekwon)",
+            "y/1.mp3 | B | Y | | Song ft. Someone",
+        ];
+        let library = library(&songs);
+        let gaps = gaps_of(&library, &Looked::default());
+        let last = gaps.last().unwrap();
+        assert_eq!((last.kind, last.album), (Kind::Guests, None));
+        let afters = afters(last, Field::Title);
+        assert_eq!(afters, [Some("Da Rockwilder (feat. Redman)"), Some("Song (feat. Someone)")]);
+        assert_eq!(
+            last.evidence[0],
+            "2 titles on 2 albums write their guests another way than \u{201c}Song (feat. Someone)\u{201d}."
+        );
+        assert!(last.evidence[1].starts_with("1 title writes them that way already"));
+        assert_eq!(last.about(&library, None), "Guests in 2 titles");
     }
 
     #[test]
