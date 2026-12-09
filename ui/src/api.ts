@@ -159,6 +159,7 @@ export interface Gap {
     | 'noTitles'
     | 'numberedTitles'
     | 'cutTitles'
+    | 'albumInArtist'
     | 'genres'
     | 'noNumbers'
   album: number | null

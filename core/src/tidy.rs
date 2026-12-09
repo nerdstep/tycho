@@ -131,6 +131,9 @@ pub enum Kind {
     Genres,
     /// Songs without a track number, which their file names have.
     NoNumbers,
+    /// The album's name is in its songs' artist tag, after the album's artist: "Revealomatic - No
+    /// Bull Halfstep" on an album called "Disc A: The Soft Core".
+    AlbumInArtist,
 }
 
 /// Something the tags leave out or disagree on, and what Tycho suggests.
@@ -188,6 +191,7 @@ impl Gap {
             Kind::NoYear | Kind::Years => "Year",
             Kind::Spellings => "Spelling",
             Kind::Artist => "Artist",
+            Kind::AlbumInArtist => "Album",
             Kind::Genres => "Genre",
             Kind::NoTitles | Kind::NumberedTitles | Kind::CutTitles => "Titles",
             Kind::NoNumbers => "Track numbers",
@@ -395,6 +399,8 @@ pub fn gaps(library: &Library, skipped: &HashSet<String>, looked: &Looked) -> Ve
     let mut found = Vec::new();
     // Asked about by someone just now, so they come right after their album's year.
     let mut credits = Vec::new();
+    // Asked before anything else about their album, as fixing its artists would hide them.
+    let mut named = Vec::new();
     for album in library.albums() {
         if album.loose {
             continue;
@@ -403,6 +409,7 @@ pub fn gaps(library: &Library, skipped: &HashSet<String>, looked: &Looked) -> Ve
         let answers = looked.answers.get(&album_key(album)).map_or(&[][..], Vec::as_slice);
         let known = answers.iter().filter_map(|answer| answer.known.as_ref());
         credits.extend(known.filter_map(|known| credited(album, &songs, known)).take(1));
+        named.extend(album_in_artist(album, &songs));
         let online = Online::new(&songs, answers, looked);
         // A folder of singles has no one year or genre, and its songs no order.
         let collection = songs.len() > MOST_SONGS || names::key(&album.title).contains("singles");
@@ -425,7 +432,7 @@ pub fn gaps(library: &Library, skipped: &HashSet<String>, looked: &Looked) -> Ve
     let weight = |gap: &Gap| {
         let kind = match gap.kind {
             Kind::NoYear => 5.0,
-            Kind::Spellings | Kind::Years | Kind::Artist => 4.0,
+            Kind::Spellings | Kind::Years | Kind::Artist | Kind::AlbumInArtist => 4.0,
             Kind::NoTitles | Kind::NumberedTitles | Kind::CutTitles => 3.0,
             Kind::Genres => 2.0,
             Kind::NoNumbers => 1.0,
@@ -439,7 +446,54 @@ pub fn gaps(library: &Library, skipped: &HashSet<String>, looked: &Looked) -> Ve
             found.iter().position(|gap| gap.album == credit.album && gap.kind == Kind::NoYear);
         found.insert(year.map_or(0, |at| at + 1), credit);
     }
+    for gap in named.into_iter().filter(|gap| !skipped.contains(&gap.key)) {
+        let first = found.iter().position(|other| other.album == gap.album);
+        found.insert(first.unwrap_or(found.len()), gap);
+    }
     found
+}
+
+/// An album whose songs' artist tag is its artist and then its name, or that of the series it's
+/// part of: "Revealomatic - No Bull Halfstep" on "Disc A: The Soft Core". Its name goes into the
+/// album's, before what it says already.
+fn album_in_artist(album: &Album, songs: &[&Song]) -> Option<Gap> {
+    let artist = songs.first()?.tags.artist.clone()?;
+    if songs.iter().any(|song| song.tags.artist.as_deref() != Some(&artist)) {
+        return None;
+    }
+    let (by, name) = artist.split_once(" - ")?;
+    let (by, name) = (by.trim(), name.trim());
+    if names::key(by) != album.artist_key
+        || name.is_empty()
+        || names::key(&album.title).contains(&names::key(name))
+    {
+        return None;
+    }
+    let after = format!("{name} - {}", album.title);
+    let changes: Vec<Change> =
+        songs.iter().map(|song| change(song, Field::Album, Some(after.clone()))).collect();
+    let evidence = vec![
+        format!(
+            "Every song\u{2019}s artist is \u{201c}{artist}\u{201d}: the album\u{2019}s artist, \
+             {by}, and then a name the album\u{2019}s title doesn\u{2019}t have."
+        ),
+        "Fixing who the songs are by would leave that name in no tag.".to_owned(),
+    ];
+    Some(Gap {
+        key: key(Kind::AlbumInArtist, &album_key(album), &changes),
+        kind: Kind::AlbumInArtist,
+        album: Some(album.id),
+        question: format!("Is \u{201c}{name}\u{201d} part of the album\u{2019}s name?"),
+        evidence,
+        suggestion: Some(after),
+        alternatives: Vec::new(),
+        open: true,
+        can_look_up: false,
+        found: Vec::new(),
+        changes,
+        all: Vec::new(),
+        source: "artist",
+    })
 }
 
 /// More songs than an album has, as the daily signal goes by too (core/src/signal.rs).
@@ -1527,6 +1581,42 @@ mod tests {
             [Some("Someone - One Song"), Some("Someone - Another")]
         );
         assert!(afters(gap, Field::Artist).is_empty());
+    }
+
+    #[test]
+    fn an_album_name_in_the_artist_tag_is_asked_about_first() {
+        let mix = [
+            "x/01 L.D - Clock Watching.mp3 | Revealomatic - No Bull Halfstep | Disc A: The Soft Core | 2008 |",
+            "x/02 Hijak - Dally.mp3 | Revealomatic - No Bull Halfstep | Disc A: The Soft Core | 2008 |",
+        ];
+        let library = library(&mix);
+        let mut songs: Vec<Song> = library.albums()[0]
+            .songs
+            .iter()
+            .map(|(_, id)| library.song(*id).unwrap().clone())
+            .collect();
+        for song in &mut songs {
+            song.tags.album_artist = Some("Revealomatic".into());
+        }
+        let gaps = gaps_of(&Library::new(songs.clone()), &Looked::default());
+        let kinds: Vec<Kind> = gaps.iter().map(|gap| gap.kind).collect();
+        assert_eq!(kinds[..2], [Kind::AlbumInArtist, Kind::NoTitles]);
+        let album = &gaps[0];
+        assert_eq!(album.suggestion.as_deref(), Some("No Bull Halfstep - Disc A: The Soft Core"));
+        assert!(album.changes.iter().all(|c| c.field == Field::Album));
+
+        // Not when the title has it, nor without the album's artist in front.
+        for song in &mut songs {
+            song.tags.album = Some("No Bull Halfstep - Disc A".into());
+        }
+        let gaps = gaps_of(&Library::new(songs.clone()), &Looked::default());
+        assert!(!gaps.iter().any(|gap| gap.kind == Kind::AlbumInArtist));
+        for song in &mut songs {
+            song.tags.album = Some("Disc A".into());
+            song.tags.album_artist = Some("Someone Else".into());
+        }
+        let gaps = gaps_of(&Library::new(songs), &Looked::default());
+        assert!(!gaps.iter().any(|gap| gap.kind == Kind::AlbumInArtist));
     }
 
     #[test]
