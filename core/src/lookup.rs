@@ -13,9 +13,13 @@ use std::{
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::names;
+use crate::{
+    names,
+    track_list::{self, Listed, Ours},
+};
 
 const SEARCH: &str = "https://musicbrainz.org/ws/2/release-group";
+const RELEASES: &str = "https://musicbrainz.org/ws/2/release";
 const ARTISTS: &str = "https://musicbrainz.org/ws/2/artist";
 
 /// What Tycho calls itself when it asks, which MusicBrainz wants from every program.
@@ -94,6 +98,9 @@ pub struct Known {
     pub id: String,
     /// How many of the album's songs are on it, when it was found by its songs.
     pub matched: Option<Matched>,
+    /// Its songs, in order, if the site lists them.
+    #[serde(skip)]
+    pub listed: Vec<Listed>,
 }
 
 /// How many of someone's songs are on an album found online.
@@ -276,7 +283,98 @@ fn best(body: &str, artist: Option<&str>, title: &str) -> Result<Option<Known>> 
         title: group.title,
         id: format!("release-group/{}", group.id),
         matched: None,
+        listed: Vec::new(),
     }))
+}
+
+/// The track list of an album MusicBrainz knows, from whichever of its releases fits the songs
+/// best: the one most of them pair up with, and of those one with as many songs.
+pub fn track_list(known: &Known, ours: &[Ours]) -> Result<Vec<Listed>> {
+    let Some(group) = known.id.strip_prefix("release-group/") else { return Ok(Vec::new()) };
+    let query = [("release-group", group), ("inc", "recordings artist-credits"), ("limit", "25")];
+    releases(&get(Site::MusicBrainz, RELEASES, &query, None)?, ours)
+}
+
+#[derive(Deserialize)]
+struct Releases {
+    #[serde(default)]
+    releases: Vec<Release>,
+}
+
+#[derive(Deserialize)]
+struct Release {
+    #[serde(default)]
+    media: Vec<Medium>,
+}
+
+#[derive(Deserialize)]
+struct Medium {
+    #[serde(default)]
+    position: u32,
+    #[serde(default)]
+    tracks: Vec<ListedTrack>,
+}
+
+#[derive(Deserialize)]
+struct ListedTrack {
+    #[serde(default)]
+    position: u32,
+    title: String,
+    #[serde(default)]
+    length: Option<u64>,
+    #[serde(rename = "artist-credit", default)]
+    credit: Vec<JoinedCredit>,
+}
+
+#[derive(Deserialize)]
+struct JoinedCredit {
+    name: String,
+    #[serde(default)]
+    joinphrase: String,
+}
+
+/// Those a credit features: everyone after "feat." or "ft.", as they're joined.
+fn featured(credit: &[JoinedCredit]) -> Option<String> {
+    let at = credit.iter().position(|c| {
+        let join = c.joinphrase.to_lowercase();
+        join.contains("feat") || join.contains("ft.")
+    })?;
+    let rest = &credit[at + 1..];
+    let joined: String = rest.iter().map(|c| format!("{}{}", c.name, c.joinphrase)).collect();
+    Some(joined.trim().to_owned()).filter(|joined| !joined.is_empty())
+}
+
+/// Of the releases, the track list that fits the songs best.
+fn releases(body: &str, ours: &[Ours]) -> Result<Vec<Listed>> {
+    let found: Releases =
+        serde_json::from_str(body).context("MusicBrainz answered with nonsense")?;
+    let lists = found.releases.into_iter().map(|release| {
+        let tracks = release.media.into_iter().flat_map(|medium| {
+            let disc = medium.position.max(1);
+            medium.tracks.into_iter().map(move |track| Listed {
+                disc,
+                number: track.position,
+                artist: track
+                    .credit
+                    .iter()
+                    .map(|c| format!("{}{}", c.name, c.joinphrase))
+                    .collect(),
+                featured: featured(&track.credit),
+                title: track.title,
+                duration_ms: track.length.filter(|ms| *ms > 0),
+            })
+        });
+        tracks.collect::<Vec<Listed>>()
+    });
+    // The first of the best, as MusicBrainz lists the most usual release first.
+    let mut best: Option<((usize, bool), Vec<Listed>)> = None;
+    for listed in lists {
+        let fits = track_list::fit(ours, &listed);
+        if best.as_ref().is_none_or(|(most, _)| fits > *most) {
+            best = Some((fits, listed));
+        }
+    }
+    Ok(best.filter(|((paired, _), _)| *paired > 0).map(|(_, listed)| listed).unwrap_or_default())
 }
 
 /// How an artist spells their name, if MusicBrainz knows them by it, give or take its case,
@@ -317,6 +415,7 @@ fn spelled(body: &str, name: &str) -> Result<Option<Known>> {
         year: None,
         id: format!("artist/{}", artist.id),
         matched: None,
+        listed: Vec::new(),
     }))
 }
 
@@ -378,6 +477,33 @@ mod tests {
         let the = r#"{"artists": [{"id": "z", "score": 100, "name": "The White Stripes"}]}"#;
         assert_eq!(spelled(the, "White Stripes").unwrap().unwrap().artist, "The White Stripes");
         assert_eq!(spelled(body, "Someone Else").unwrap(), None);
+    }
+
+    #[test]
+    fn the_release_that_fits_the_songs_gives_the_track_list() {
+        // A single, and the album with its songs on two discs.
+        let body = r#"{"releases": [
+            {"media": [{"position": 1, "tracks": [
+                {"position": 1, "title": "Machine Gun", "length": 320000,
+                 "artist-credit": [{"name": "Noisia", "joinphrase": ""}]}]}]},
+            {"media": [
+                {"position": 1, "tracks": [
+                    {"position": 1, "title": "Machine Gun", "length": 320000,
+                     "artist-credit": [{"name": "Noisia", "joinphrase": " feat. "},
+                                       {"name": "Someone", "joinphrase": ""}]}]},
+                {"position": 2, "tracks": [
+                    {"position": 1, "title": "Split the Atom", "length": null}]}]}
+        ]}"#;
+        let ours = [
+            Ours { title: Some("Machine Gun"), duration_ms: 320_000 },
+            Ours { title: Some("Split The Atom"), duration_ms: 290_000 },
+        ];
+        let listed = releases(body, &ours).unwrap();
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed[0].artist, "Noisia feat. Someone");
+        assert_eq!(listed[0].featured.as_deref(), Some("Someone"));
+        assert_eq!((listed[1].disc, listed[1].number, listed[1].duration_ms), (2, 1, None));
+        assert!(releases(r#"{"releases": []}"#, &ours).unwrap().is_empty());
     }
 
     #[test]

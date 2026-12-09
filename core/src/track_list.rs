@@ -1,0 +1,207 @@
+//! An album's track list as a site has it, and which of someone's songs each listed one is.
+//!
+//! A song is paired by its title first, or by what its title was before it was cut short. Only
+//! when both have as many songs, and the titles paired so far are in the same places, are the
+//! rest paired by their places, and then only if their lengths say it's the same order.
+
+use crate::names;
+
+/// A song as a site lists it on an album.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    /// Counted from 1.
+    pub disc: u32,
+    /// Its place on its disc, counted from 1.
+    pub number: u32,
+    pub title: String,
+    /// Who it's credited to there, which on a compilation is each song's own artist.
+    pub artist: String,
+    /// Those it features, whom MusicBrainz credits rather than putting them in the title:
+    /// "Ersguterjunge" by "Bushido feat. Baba Saad & Bushido".
+    pub featured: Option<String>,
+    pub duration_ms: Option<u64>,
+}
+
+impl Listed {
+    /// The whole of a title that was cut short, if this is it: its title, or its title with those
+    /// it features, written the way the cut one starts to.
+    pub fn whole(&self, cut: &str) -> Option<String> {
+        if is_cut(cut, &self.title) {
+            return Some(self.title.clone());
+        }
+        let featured = self.featured.as_deref()?;
+        let words = ["feat.", "ft.", "featuring"];
+        let written = words.map(|word| format!("{} ({word} {featured})", self.title));
+        written.into_iter().find(|whole| is_cut(cut, whole))
+    }
+}
+
+/// One of someone's songs, as it's compared with a track list, in the album's order.
+#[derive(Debug, Clone, Copy)]
+pub struct Ours<'a> {
+    pub title: Option<&'a str>,
+    pub duration_ms: u64,
+}
+
+/// The longest title the oldest kind of tag holds. Many titles were cut off there.
+pub const CUT_AT: usize = 30;
+/// Two lengths closer than this are the same song's.
+const CLOSE_MS: u64 = 4000;
+/// How many of the songs whose lengths are known have to agree, for their places to count.
+const IN_ORDER: f64 = 0.8;
+
+/// Whether `theirs` is what `ours` said before it was cut short, give or take case and
+/// punctuation. Cut just before a closing bracket, the two have the same letters.
+pub fn is_cut(ours: &str, theirs: &str) -> bool {
+    let (ours_key, theirs_key) = (names::key(ours), names::key(theirs));
+    ours.chars().count() == CUT_AT
+        && theirs.chars().count() > CUT_AT
+        && !ours_key.is_empty()
+        && theirs_key.starts_with(&ours_key)
+}
+
+/// Which listed song each of ours is, by its place in `listed`, where that can be told.
+pub fn pair(ours: &[Ours], listed: &[Listed]) -> Vec<Option<usize>> {
+    let mut pairs: Vec<Option<usize>> = vec![None; ours.len()];
+    let mut used = vec![false; listed.len()];
+    let apart = |song: &Ours, entry: &Listed| {
+        entry.duration_ms.map_or(u64::MAX, |theirs| theirs.abs_diff(song.duration_ms))
+    };
+    for (at, song) in ours.iter().enumerate() {
+        let Some(title) = song.title else { continue };
+        let fits = |entry: &Listed| {
+            names::key(title) == names::key(&entry.title) || entry.whole(title).is_some()
+        };
+        let found: Vec<usize> =
+            (0..listed.len()).filter(|i| !used[*i] && fits(&listed[*i])).collect();
+        // Of a few with one name, the one in the same place, or else the closest in length.
+        let pick = if found.contains(&at) {
+            Some(at)
+        } else {
+            found.into_iter().min_by_key(|i| apart(song, &listed[*i]))
+        };
+        if let Some(i) = pick {
+            pairs[at] = Some(i);
+            used[i] = true;
+        }
+    }
+
+    let in_place = pairs.iter().enumerate().all(|(at, pair)| pair.is_none_or(|i| i == at));
+    if ours.len() != listed.len() || !in_place {
+        return pairs;
+    }
+    let measured: Vec<bool> = ours
+        .iter()
+        .zip(listed)
+        .filter(|(song, entry)| song.duration_ms > 0 && entry.duration_ms.is_some())
+        .map(|(song, entry)| apart(song, entry) <= CLOSE_MS)
+        .collect();
+    let close = measured.iter().filter(|close| **close).count();
+    let titled = pairs.iter().flatten().count();
+    let same_order = if measured.len() >= 2 {
+        close as f64 >= measured.len() as f64 * IN_ORDER
+    } else {
+        // Without lengths, only titles in their places can say it.
+        titled >= 2
+    };
+    if same_order {
+        for (at, pair) in pairs.iter_mut().enumerate() {
+            if pair.is_none() && !used[at] {
+                *pair = Some(at);
+            }
+        }
+    }
+    pairs
+}
+
+/// How well a track list fits the songs: how many pair up, and whether it has as many.
+pub fn fit(ours: &[Ours], listed: &[Listed]) -> (usize, bool) {
+    let paired = pair(ours, listed).iter().flatten().count();
+    (paired, ours.len() == listed.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn listed(titles: &[(&str, u64)]) -> Vec<Listed> {
+        (1..)
+            .zip(titles)
+            .map(|(number, (title, seconds))| Listed {
+                disc: 1,
+                number,
+                title: (*title).to_owned(),
+                artist: "A".into(),
+                featured: None,
+                duration_ms: (*seconds > 0).then_some(seconds * 1000),
+            })
+            .collect()
+    }
+
+    fn ours<'a>(songs: &[(Option<&'a str>, u64)]) -> Vec<Ours<'a>> {
+        songs
+            .iter()
+            .map(|(title, seconds)| Ours { title: *title, duration_ms: seconds * 1000 })
+            .collect()
+    }
+
+    #[test]
+    fn a_cut_title_is_the_start_of_the_whole_one() {
+        assert!(is_cut(
+            "Ersguterjunge (Feat. Baba Saad",
+            "Ersguterjunge (feat. Baba Saad & Bushido)"
+        ));
+        assert!(!is_cut("Ersguterjunge", "Ersguterjunge (feat. Baba Saad)"));
+        assert!(!is_cut("Narrative Of Soul Against Soul", "Narrative of Soul Against Soul"));
+    }
+
+    #[test]
+    fn songs_pair_by_title_wherever_they_are() {
+        let theirs = listed(&[("One", 100), ("Two", 200), ("Three", 300)]);
+        let songs = ours(&[(Some("Three"), 300), (Some("one"), 100)]);
+        assert_eq!(pair(&songs, &theirs), [Some(2), Some(0)]);
+    }
+
+    #[test]
+    fn untitled_songs_pair_by_place_when_lengths_agree() {
+        let theirs = listed(&[("One", 100), ("Two", 200), ("Three", 300)]);
+        let songs = ours(&[(None, 101), (Some("Two"), 199), (None, 302)]);
+        assert_eq!(pair(&songs, &theirs), [Some(0), Some(1), Some(2)]);
+        // Another order, or other lengths, isn't the same album.
+        let other = ours(&[(None, 250), (None, 50), (None, 302)]);
+        assert_eq!(pair(&other, &theirs), [None, None, None]);
+        let moved = ours(&[(Some("Two"), 200), (None, 100), (None, 300)]);
+        assert_eq!(pair(&moved, &theirs), [Some(1), None, None]);
+    }
+
+    #[test]
+    fn without_lengths_titles_have_to_say_the_order() {
+        let theirs = listed(&[("One", 0), ("Two", 0), ("Three", 0), ("Four", 0)]);
+        let two = ours(&[(Some("One"), 1), (Some("Two"), 1), (Some("01 X"), 1), (None, 1)]);
+        assert_eq!(pair(&two, &theirs), [Some(0), Some(1), Some(2), Some(3)]);
+        let one = ours(&[(Some("One"), 1), (None, 1), (None, 1), (None, 1)]);
+        assert_eq!(pair(&one, &theirs), [Some(0), None, None, None]);
+    }
+
+    #[test]
+    fn a_cut_title_pairs_with_the_whole_one() {
+        let theirs = listed(&[("Hoffnung Stirbt Zuletzt (feat. Someone Else)", 200)]);
+        let songs = ours(&[(Some("Hoffnung Stirbt Zuletzt (Feat."), 0)]);
+        assert_eq!(pair(&songs, &theirs), [Some(0)]);
+        assert_eq!(fit(&songs, &theirs), (1, true));
+    }
+
+    #[test]
+    fn those_it_features_make_a_title_whole() {
+        // As MusicBrainz has it, with the guests in the credit.
+        let mut entry = listed(&[("3 Freaks", 0)]).remove(0);
+        entry.featured = Some("Keak da Sneak & Turf Talk".into());
+        assert_eq!(
+            entry.whole("3 Freaks (Feat Keak Da Sneak a").as_deref(),
+            Some("3 Freaks (feat. Keak da Sneak & Turf Talk)")
+        );
+        assert_eq!(entry.whole("3 Freaks (ft. Someone Else, an"), None);
+        let songs = ours(&[(Some("3 Freaks (Feat Keak Da Sneak a"), 0)]);
+        assert_eq!(pair(&songs, std::slice::from_ref(&entry)), [Some(0)]);
+    }
+}

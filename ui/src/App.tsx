@@ -32,6 +32,7 @@ import {
   useTidy,
   useUpdates,
 } from './lib/state'
+import { toAsk } from './lib/tidy'
 import { cn } from './lib/utils'
 import { inSky } from './lib/verdicts'
 
@@ -106,6 +107,8 @@ export function App() {
   const playing = songs.current?.song
   const isEmpty = library.albums.length === 0
   const isSeen = seen !== null && isSame(seen, scan)
+  /** Not those still waiting for a lookup. */
+  const gapCount = toAsk(tidy.gaps).length
   const problem = failed ?? (isSeen ? null : scan.problem)
 
   return (
@@ -161,7 +164,7 @@ export function App() {
                 {(tidy.gaps.length > 0 || tidy.decisions.length > 0) && (
                   <Button
                     variant="outline"
-                    aria-label={`Tidy up, ${tidy.gaps.length} gaps`}
+                    aria-label={`Tidy up, ${gapCount} gaps`}
                     aria-pressed={tidying}
                     title={tidying ? 'Back to the library' : 'Tidy up'}
                     className="h-10 gap-2 px-3 aria-pressed:border-data/50 aria-pressed:bg-muted"
@@ -172,9 +175,7 @@ export function App() {
                     }}
                   >
                     <WandSparkles className="size-4.5" />
-                    {tidy.gaps.length > 0 && (
-                      <span className="text-data tabular-nums">{tidy.gaps.length}</span>
-                    )}
+                    {gapCount > 0 && <span className="text-data tabular-nums">{gapCount}</span>}
                   </Button>
                 )}
                 <Folders

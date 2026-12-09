@@ -18,6 +18,7 @@ pub mod signal;
 mod source;
 mod tags;
 pub mod tidy;
+pub mod track_list;
 
 pub use covers::Covers;
 pub use db::{Db, Ended, Fix, From, PastPlay, REST_MS, Song, Totals, Verdict, now};

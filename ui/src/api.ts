@@ -158,6 +158,7 @@ export interface Gap {
     | 'years'
     | 'noTitles'
     | 'numberedTitles'
+    | 'cutTitles'
     | 'genres'
     | 'noNumbers'
   album: number | null

@@ -4,7 +4,7 @@ A small music player for Windows and macOS, for rediscovering a collection you a
 
 Named after Tycho Station in *The Expanse*, and Tycho Brahe, the astronomer who cataloged about a thousand stars by eye.
 
-Status: 4 December 2026. Tycho is a desktop app with a window, a tray icon and media keys. It offers one forgotten album a day, has a panel on the desktop that docks to ROCI's overlay, and shows the whole library as a star field. This replaces `tycho-plan.html`, which described a YouTube Music client.
+Status: 8 December 2026, after 0.2.0. Tycho is a desktop app with a window, a tray icon and media keys. It offers one forgotten album a day, has a panel on the desktop that docks to ROCI's overlay, shows the whole library as a star field that moves with the music, tidies tags one question at a time, and lets tracks be rested or retired. This replaces `tycho-plan.html`, which described a YouTube Music client.
 
 Since 6 December 2026 it's built for macOS as well, without the panel or the media keys for now. Nobody has run the macOS build yet: CI only compiles it and runs its tests.
 
@@ -121,7 +121,7 @@ Tycho works around them, and helps tidy them (see [Tidying](#tidying)):
 
 Tycho shows where tags have gaps, as the star field makes them plain to see: albums without a year in the hub, an artist split in two by spelling. Tools like Mp3tag show every field of every file, and leave the deciding to you. Tycho does the opposite: it finds the gaps that matter, suggests the answer and says why, and asks one question at a time.
 
-Measured on the collection it's designed against: 16 albums have no year at all, 9 disagree within themselves about the year and 8 about the genre, 16 artists are spelled more than one way, 96 songs have no title and 40 titles start with their track number, and 417 songs have no track number. That's about 60 decisions, not 5,161 files.
+Measured on the collection it's designed against, at first: 16 albums have no year at all, 9 disagree within themselves about the year and 8 about the genre, 16 artists are spelled more than one way, 96 songs have no title and 40 titles start with their track number, and 417 songs have no track number. That's about 60 decisions, not 5,161 files.
 
 - **A button with the number of gaps,** next to the folders, opens "Tidy up". `tycho-cli gaps` lists them all, for checking the suggestions.
 - **One question at a time,** with a suggested answer and the evidence for it: "8 of 10 songs say 1993, 2 say 2004. 1993?" It can be taken, changed or skipped. A skipped one doesn't come back unless the tags change.
@@ -129,13 +129,21 @@ Measured on the collection it's designed against: 16 albums have no year at all,
 - **Evidence from the library itself:** what most songs of an album agree on, the names of folders ("Artist - Album (1993)"), its title and files ("03 - Title.mp3"), a whole date in a song's title, as a recorded mix has ("Primary Element 07/03/2007", but not a song called "1999"), and how an artist is spelled on their other albums. Songs have to agree by two to one for Tycho to suggest their year or genre. A close call between spellings goes to the tidier one: "Steve Angello" over "Steve angello". Folders of singles, and albums of more than 60 songs, aren't asked for one year, genre or order.
 - **What's found on the collection it's designed against:** 56 gaps. 19 artists spelled more than one way, 11 albums without a year (of which 3 get one from their names), 4 that disagree on the year and 3 on the genre, 8 albums with songs that have no title, 2 with numbers in their titles, and 9 without track numbers that their files have.
 - **Evidence from online, after one yes:** MusicBrainz for years, track lists and genres, and the Cover Art Archive for missing covers and albums that show their back first. Only the names of the artist and album are sent, and nothing about listening.
-  - **So far, years:** an album without one, that nothing in the library dates, can be looked up. The first time, Tycho asks, and says what's sent. After that it looks up each such album as it comes up, and the bottom of Tidy up has a way to stop it. The yes is kept in `settings.json`.
+  - **Years:** an album without one, that nothing in the library dates, can be looked up. The first time, Tycho asks, and says what's sent. After that it looks up each such album as it comes up, and the bottom of Tidy up has a way to stop it. The yes is kept in `settings.json`.
   - **Only an album with the same title and artist counts,** the first of those to come out, as a wrong year is worse than none. A title is also tried without "EP" or what's in brackets at its end. Compilations are looked up by title alone.
   - **MusicBrainz asks for a request a second at most,** and for a name: "Tycho/0.1.1 (a music player)", with the version of the app that asks. When it has too much to do, it turns requests away for a while, for everyone, and says how long to wait. Tycho waits that long and a little more each time, for about 20 seconds in all. Then the question says it's too busy, with a way to try again.
   - Of the 8 albums in the collection that nothing dated: 2 found with a year, 1 found without one, and the rest not known there.
   - **Discogs is asked next,** for someone who gives Tycho a token from a free Discogs account, as its API needs one, even to read a release. It knows what MusicBrainz often doesn't: vinyl, EPs, DJ compilations. Searched by hand, it dated *Grounded EP* (2000) and *Destination Goa 5* (1997) of the albums MusicBrainz didn't know. The token is kept in `settings.json`, and "Forget Discogs" takes it away.
   - **Discogs finds an album by its songs:** a record is it when two in three of its songs are on it, or when it has the same title and artist and doesn't leave out most of them. It's searched by artist and title, by title, and by the song with the longest name, and at most 6 records are opened, one a second. Found by its songs, a record can be credited to another artist than the files are: *Grounded EP* is by Atmos, not Atmosphere. Then a question about who made it comes right after the year, and a compilation's credit goes to its album artist only.
   - **How an artist spells their name** is looked up at MusicBrainz too, by the name alone, when their spellings disagree. Its spelling becomes the suggestion, and the ones in the tags the alternatives: "System of a Down" over "System Of A Down", "The White Stripes" over "White Stripes". A name only counts if it's the same give or take its case, punctuation or a "The".
+  - **Track lists:** the album's songs as a site lists them, in order, with their lengths. MusicBrainz is asked for the releases of the album it found, and the one most of the songs pair up with is used. Discogs has them on the record it opened anyway. A lookup asks one site after another until the question is answered, so a year from MusicBrainz no longer stops Discogs being asked for titles.
+    - **A song pairs with a listed one by its title,** or by what its title was before it was cut short, without the number some titles start with. The rest pair by their places, only when both have as many songs, the titles paired so far are in theirs, and 4 in 5 of the lengths agree within 4 seconds, or, without lengths, two titles are in place.
+    - **What they fill:** titles for songs without one, rather than their file names; titles that start with their number; track numbers, also where the file names have none; and on a compilation, each song's artist, where its tag says only "Various Artists". Titles that only differ in case or punctuation are left as they are: a site's spelling isn't always better.
+    - **Titles cut short:** the oldest kind of tag holds 30 characters. In the collection it's designed against, 84 titles are exactly that long, against about 50 of each length around it, so about 35 were cut. A title of 30 that ends inside brackets, as 23 do, or two or more of that length on one album are asked about, on 12 albums. One that ends with its brackets closed is whole, such as "Burn It Down (Tom Swoon Remix)": counting those too asked about whole titles on well-known albums, which the lookups then found nothing to add to. The whole title comes from the file name if that has it, or else from the track list. MusicBrainz credits guests rather than putting them in the title, so "3 Freaks (Feat Keak Da Sneak a" is "3 Freaks" by "DJ Shadow feat. Keak da Sneak & Turf Talk" there. The title and its guests are put back together, as "3 Freaks (feat. Keak da Sneak & Turf Talk)", and taken only when that goes on where the cut one stops.
+    - **A question only a lookup can answer,** such as track numbers that nothing in the library says, or a cut title without the rest in its file name, isn't asked until a lookup finds the answer. While Tidy up is open and looking things up is allowed, it looks them up quietly, one at a time, and says how many are left. One that no site knows goes away. Asked straight away, they came up and vanished again one after another.
+    - Tried on the collection it's designed against: MusicBrainz gave *How the Days Collide* its titles without numbers, and its cut one whole: "Never Far From Right (Ben Sage remix)". It named *Angst*'s 10 untitled songs, and made 4 of *The Outsider*'s 6 cut titles whole. It didn't know the compilation *Revealomatic*, whose titles still come from its files. None of the 24 albums whose missing track numbers only a lookup could give got any: the songs without a number are the ones a site doesn't list, such as a hidden 13th song on *Hybrid Theory*. They're still looked up quietly, in case.
+  - **Later, covers:** from the Cover Art Archive, for albums without one and those that show their back first. A cover found is kept in Tycho first, like a fix, and shown everywhere. Applying saves it as `cover.jpg` in the album's folder, after the same kind of list, and undoing takes it away. The music files aren't touched.
+  - **Later, genres:** from MusicBrainz or Discogs, for albums whose genre is missing or says nothing, such as "None", "Other" or "Remix", which puts them in the Other region. 8 albums of the collection, with 205 songs, are that, and only one has no genre at all.
   - **When nothing knows it,** buttons open a search at Discogs or on the web in someone's own browser. Tycho sends nothing itself. A best-of put together at home has no year to find, and is fine in the hub.
 - **Other values the evidence points to** are offered too, to take with one click: the year a folder is named with, other years or genres the songs say, and other spellings.
 - **A fix is kept in Tycho first.** It's shown everywhere in Tycho straight away, and the file stays as it was. Fixes are undone one by one, or all at once.
@@ -150,8 +158,8 @@ Measured on the collection it's designed against: 16 albums have no year at all,
 
 ```sql
 -- History: rows are never deleted
-fixes  (id, path, field, value, before, source, decided_at, applied_at, undone_at)
-skips  (id, gap, decided_at)  -- a gap that was left as it is, by what it was about
+fixes  (id, path, field, value, before, source, about, decided_at, applied_at, undone_at)
+skips  (gap PRIMARY KEY, decided_at)  -- a gap that was left as it is, by what it was about
 ```
 
 - **A fix belongs to a file,** as tags do. `before` is what the tag said, kept for undoing. `source` is where the suggestion came from: the album, the folder, the file name, a song's title, the artist, MusicBrainz, Discogs, or someone typing it.
@@ -284,7 +292,9 @@ Done when it's the player used every day.
 - [x] Apply fixes to the files, after a list of the changes, and undo that
 - [x] Look up years online, after one yes
 - [x] Ask Discogs too, with a token, and find albums by their songs
-- [ ] Look up track lists, genres and covers too
+- [x] Look up track lists, for titles, titles cut short and track numbers
+- [ ] Look up covers, kept in Tycho and saved next to the album when applied
+- [ ] Look up genres, for albums whose genre says nothing
 
 ### 4. Drift
 

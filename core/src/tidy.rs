@@ -17,6 +17,7 @@ use crate::{
     lookup::{Answer, Known, Site},
     names,
     tags::Tags,
+    track_list::{self, CUT_AT, Listed, Ours},
 };
 
 /// A tag that can be fixed.
@@ -124,6 +125,8 @@ pub enum Kind {
     NoTitles,
     /// Titles that start with their track number.
     NumberedTitles,
+    /// Titles cut off at 30 characters, as the oldest kind of tag does.
+    CutTitles,
     /// The songs of an album disagree on the genre, and so on its region.
     Genres,
     /// Songs without a track number, which their file names have.
@@ -186,7 +189,7 @@ impl Gap {
             Kind::Spellings => "Spelling",
             Kind::Artist => "Artist",
             Kind::Genres => "Genre",
-            Kind::NoTitles | Kind::NumberedTitles => "Titles",
+            Kind::NoTitles | Kind::NumberedTitles | Kind::CutTitles => "Titles",
             Kind::NoNumbers => "Track numbers",
         };
         let album = self.album.and_then(|id| library.album(id)).map(|album| album.title.clone());
@@ -202,11 +205,88 @@ pub struct Looked {
     /// By [`album_key`], in the order the sites were asked.
     pub answers: HashMap<String, Vec<Answer>>,
     pub sites: Vec<Site>,
+    /// Whether someone said yes to looking things up. Without it, a question only a lookup could
+    /// answer isn't asked.
+    pub allowed: bool,
 }
 
 impl Default for Looked {
     fn default() -> Self {
-        Self { answers: HashMap::new(), sites: vec![Site::MusicBrainz] }
+        Self { answers: HashMap::new(), sites: vec![Site::MusicBrainz], allowed: false }
+    }
+}
+
+/// What's known online about one album's songs.
+struct Online<'a> {
+    /// For each of its songs, the listed one it pairs with, from the site that pairs the most.
+    listing: Vec<Option<&'a Listed>>,
+    site: Option<Site>,
+    /// Whether a site that can be asked hasn't been yet.
+    can_ask: bool,
+    allowed: bool,
+}
+
+impl<'a> Online<'a> {
+    fn new(songs: &[&Song], answers: &'a [Answer], looked: &Looked) -> Self {
+        let titles = compared(songs);
+        let ours: Vec<Ours> = songs
+            .iter()
+            .zip(&titles)
+            .map(|(song, title)| Ours {
+                title: title.as_deref(),
+                duration_ms: song.tags.duration_ms,
+            })
+            .collect();
+        let mut best: Option<(usize, Site, Vec<Option<&Listed>>)> = None;
+        for answer in answers {
+            let Some(known) = &answer.known else { continue };
+            let pairs = track_list::pair(&ours, &known.listed);
+            let paired = pairs.iter().flatten().count();
+            if paired > 0 && best.as_ref().is_none_or(|(most, ..)| paired > *most) {
+                let listing = pairs.iter().map(|pair| pair.map(|at| &known.listed[at])).collect();
+                best = Some((paired, answer.site, listing));
+            }
+        }
+        let (site, listing) = match best {
+            Some((_, site, listing)) => (Some(site), listing),
+            None => (None, vec![None; songs.len()]),
+        };
+        let unasked = |site: &Site| !answers.iter().any(|answer| answer.site == *site);
+        Self { listing, site, can_ask: looked.sites.iter().any(unasked), allowed: looked.allowed }
+    }
+
+    /// Where what's listed came from, as a fix's source.
+    fn source(&self) -> &'static str {
+        self.site.map_or("file", source_of)
+    }
+
+    /// "MusicBrainz lists 9 of them."
+    fn says(&self, listed: usize, of: usize) -> Option<String> {
+        let site = self.site.filter(|_| listed > 0)?;
+        Some(match (listed, of) {
+            (1, 1) => format!("{} lists it.", site.name()),
+            (listed, of) if listed == of => format!("{} lists them.", site.name()),
+            (listed, of) => format!("{} lists {listed} of the {of}.", site.name()),
+        })
+    }
+}
+
+/// The songs' titles as they're compared with a track list: without the numbers some start with,
+/// which a site doesn't have.
+pub fn compared(songs: &[&Song]) -> Vec<Option<String>> {
+    songs
+        .iter()
+        .map(|song| {
+            let title = song.tags.title.as_deref()?;
+            Some(numbered(title).map_or(title.to_owned(), |(_, rest)| rest))
+        })
+        .collect()
+}
+
+fn source_of(site: Site) -> &'static str {
+    match site {
+        Site::MusicBrainz => "musicbrainz",
+        Site::Discogs => "discogs",
     }
 }
 
@@ -327,6 +407,7 @@ pub fn gaps(library: &Library, skipped: &HashSet<String>, looked: &Looked) -> Ve
         let answers = looked.answers.get(&album_key(album)).map_or(&[][..], Vec::as_slice);
         let known = answers.iter().filter_map(|answer| answer.known.as_ref());
         credits.extend(known.filter_map(|known| credited(album, &songs, known)).take(1));
+        let online = Online::new(&songs, answers, looked);
         // A folder of singles has no one year or genre, and its songs no order.
         let collection = songs.len() > MOST_SONGS || names::key(&album.title).contains("singles");
         if !collection {
@@ -337,9 +418,10 @@ pub fn gaps(library: &Library, skipped: &HashSet<String>, looked: &Looked) -> Ve
             if !album.is_compilation() {
                 found.extend(agreement(album.id, &songs, Field::Genre));
             }
-            found.extend(numbers(album.id, &songs));
+            found.extend(numbers(album.id, &songs, &online));
         }
-        found.extend(titles(album.id, &songs));
+        found.extend(titles(album.id, &songs, &online));
+        found.extend(cut_titles(album.id, &songs, &online));
     }
     found.extend(spellings(library, looked));
     found.retain(|gap| !skipped.contains(&gap.key));
@@ -348,11 +430,12 @@ pub fn gaps(library: &Library, skipped: &HashSet<String>, looked: &Looked) -> Ve
         let kind = match gap.kind {
             Kind::NoYear => 5.0,
             Kind::Spellings | Kind::Years | Kind::Artist => 4.0,
-            Kind::NoTitles | Kind::NumberedTitles => 3.0,
+            Kind::NoTitles | Kind::NumberedTitles | Kind::CutTitles => 3.0,
             Kind::Genres => 2.0,
             Kind::NoNumbers => 1.0,
         };
-        kind * (1.0 + (gap.changes.len() as f64).ln())
+        // One that waits for a lookup changes nothing yet.
+        kind * (1.0 + (gap.changes.len().max(1) as f64).ln())
     };
     found.sort_by(|a, b| weight(b).total_cmp(&weight(a)).then(a.kind.cmp(&b.kind)));
     for credit in credits.into_iter().filter(|gap| !skipped.contains(&gap.key)) {
@@ -624,110 +707,286 @@ fn numbered(text: &str) -> Option<Numbered> {
     Some((Some(number), rest.trim().to_owned()))
 }
 
-/// Songs without titles, which show their file names, or titles that start with their number.
-fn titles(album: i64, songs: &[&Song]) -> Option<Gap> {
-    let untitled: Vec<Change> = songs
-        .iter()
-        .filter(|song| song.tags.title.is_none())
-        .filter_map(|song| Some(change(song, Field::Title, Some(title_from_file(song)?))))
-        .collect();
-    if !untitled.is_empty() {
-        return Some(Gap {
-            key: key(Kind::NoTitles, &album.to_string(), &untitled),
-            kind: Kind::NoTitles,
+/// A gap where each song gets a value of its own, which `changes` has. `about` is what its key is
+/// made of, which stays the same whatever is suggested, and `waits` says it's only worth asking
+/// once a lookup could fill it.
+struct PerSong {
+    kind: Kind,
+    question: &'static str,
+    evidence: Vec<String>,
+    about: Vec<Change>,
+    changes: Vec<Change>,
+    can_look_up: bool,
+    source: &'static str,
+}
+
+impl PerSong {
+    fn gap(self, album: i64) -> Option<Gap> {
+        if self.changes.is_empty() && !self.can_look_up {
+            return None;
+        }
+        Some(Gap {
+            key: key(self.kind, &album.to_string(), &self.about),
+            kind: self.kind,
             album: Some(album),
-            question: "Should these songs be named after their files?".to_owned(),
-            evidence: vec![format!(
-                "{} no title, so their file names show, with the track number.",
-                plural(untitled.len(), "song has", "songs have")
-            )],
+            question: self.question.to_owned(),
+            evidence: self.evidence,
             suggestion: None,
             alternatives: Vec::new(),
             open: false,
-            can_look_up: false,
+            can_look_up: self.can_look_up,
             found: Vec::new(),
-            changes: untitled,
+            changes: self.changes,
             all: Vec::new(),
-            source: "file",
+            source: self.source,
+        })
+    }
+}
+
+/// A title from a track list, and on a compilation its artist too, for a song whose artist tag
+/// says nothing about who it's by.
+fn from_listed(song: &Song, listed: &Listed, into: &mut Vec<Change>) {
+    into.push(change(song, Field::Title, Some(listed.title.clone())));
+    let says_nothing =
+        song.tags.artist.as_deref().is_none_or(|artist| {
+            ["variousartists", "various", "va"].contains(&&*names::key(artist))
         });
+    let is_someone = !["variousartists", "various"].contains(&&*names::key(&listed.artist));
+    if says_nothing && is_someone && !listed.artist.is_empty() {
+        into.push(change(song, Field::Artist, Some(listed.artist.clone())));
+    }
+}
+
+/// Songs without titles, which show their file names, or titles that start with their number.
+/// Their album's track list says best what they're called, and their files otherwise.
+fn titles(album: i64, songs: &[&Song], online: &Online) -> Option<Gap> {
+    let untitled: Vec<usize> =
+        (0..songs.len()).filter(|at| songs[*at].tags.title.is_none()).collect();
+    if !untitled.is_empty() {
+        let mut changes = Vec::new();
+        let mut listed = 0;
+        for &at in &untitled {
+            let song = songs[at];
+            if let Some(entry) = online.listing[at] {
+                from_listed(song, entry, &mut changes);
+                listed += 1;
+            } else if let Some(title) = title_from_file(song) {
+                changes.push(change(song, Field::Title, Some(title)));
+            }
+        }
+        // As it was before track lists, so what was skipped stays skipped.
+        let filed: Vec<usize> =
+            untitled.iter().copied().filter(|at| title_from_file(songs[*at]).is_some()).collect();
+        let about = (if filed.is_empty() { &untitled } else { &filed })
+            .iter()
+            .map(|at| change(songs[*at], Field::Title, None))
+            .collect();
+        let mut evidence = vec![format!(
+            "{} no title, so {} file {} {}, with the track number.",
+            plural(untitled.len(), "song has", "songs have"),
+            if untitled.len() == 1 { "its" } else { "their" },
+            if untitled.len() == 1 { "name" } else { "names" },
+            if untitled.len() == 1 { "shows" } else { "show" },
+        )];
+        evidence.extend(online.says(listed, untitled.len()));
+        return PerSong {
+            kind: Kind::NoTitles,
+            question: if listed > 0 {
+                "Should these songs be named as the album lists them?"
+            } else {
+                "Should these songs be named after their files?"
+            },
+            evidence,
+            about,
+            can_look_up: listed < untitled.len()
+                && online.can_ask
+                && (online.allowed || !changes.is_empty()),
+            changes,
+            source: if listed > 0 { online.source() } else { "file" },
+        }
+        .gap(album);
     }
 
     // Only when most of the album does it, and the numbers agree, so "99 Problems" stays.
-    let parts: Vec<(&Song, Option<Numbered>)> =
-        songs.iter().map(|song| (*song, song.tags.title.as_deref().and_then(numbered))).collect();
-    let with: Vec<&(&Song, Option<Numbered>)> =
-        parts.iter().filter(|(_, part)| part.is_some()).collect();
+    let parts: Vec<Option<Numbered>> =
+        songs.iter().map(|song| song.tags.title.as_deref().and_then(numbered)).collect();
+    let with: Vec<usize> = (0..songs.len()).filter(|at| parts[*at].is_some()).collect();
     if songs.len() < 3 || with.len() * 5 < songs.len() * 4 {
         return None;
     }
-    let agrees = with.iter().all(|(song, part)| {
-        let number = part.as_ref().and_then(|(number, _)| *number);
-        song.tags.number.is_none() || song.tags.number == number
+    let agrees = with.iter().all(|at| {
+        let number = parts[*at].as_ref().and_then(|(number, _)| *number);
+        songs[*at].tags.number.is_none() || songs[*at].tags.number == number
     });
     if !agrees {
         return None;
     }
     let mut changes = Vec::new();
-    for (song, part) in &with {
-        let Some((number, title)) = part else { continue };
-        changes.push(change(song, Field::Title, Some(title.clone())));
+    let mut listed = 0;
+    for &at in &with {
+        let (song, Some((number, title))) = (songs[at], &parts[at]) else { continue };
+        let entry = online.listing[at];
+        match entry {
+            Some(entry) => {
+                changes.push(change(song, Field::Title, Some(entry.title.clone())));
+                listed += 1;
+            }
+            None => changes.push(change(song, Field::Title, Some(title.clone()))),
+        }
         if song.tags.number.is_none() {
+            let number = entry.map(|entry| entry.number).or(*number);
             changes.push(change(song, Field::Number, number.map(|n| n.to_string())));
         }
     }
-    Some(Gap {
-        key: key(Kind::NumberedTitles, &album.to_string(), &changes),
-        kind: Kind::NumberedTitles,
-        album: Some(album),
-        question: "Should the track numbers come off these titles?".to_owned(),
-        evidence: vec![format!(
-            "{} of {} titles start with their track number.",
-            with.len(),
-            songs.len()
-        )],
-        suggestion: None,
-        alternatives: Vec::new(),
-        open: false,
-        can_look_up: false,
-        found: Vec::new(),
-        changes,
-        all: Vec::new(),
-        source: "title",
-    })
-}
-
-/// Songs without a track number, when their file names have one.
-fn numbers(album: i64, songs: &[&Song]) -> Option<Gap> {
-    let changes: Vec<Change> = songs
+    // As it was before track lists, so what was skipped stays skipped.
+    let about = with
         .iter()
-        .filter(|song| song.tags.number.is_none())
-        .filter_map(|song| {
-            let number = from_file(&song.path)?.0.filter(|n| (1..100).contains(n))?;
-            Some(change(song, Field::Number, Some(number.to_string())))
+        .flat_map(|at| {
+            let song = songs[*at];
+            let number = song.tags.number.is_none().then(|| change(song, Field::Number, None));
+            [Some(change(song, Field::Title, None)), number].into_iter().flatten()
         })
         .collect();
-    if changes.is_empty() {
+    let mut evidence =
+        vec![format!("{} of {} titles start with their track number.", with.len(), songs.len())];
+    evidence.extend(online.says(listed, with.len()));
+    PerSong {
+        kind: Kind::NumberedTitles,
+        question: "Should the track numbers come off these titles?",
+        evidence,
+        about,
+        changes,
+        can_look_up: listed < with.len() && online.can_ask,
+        source: if listed > 0 { online.source() } else { "title" },
+    }
+    .gap(album)
+}
+
+/// Titles that the oldest kind of tag cut off at 30 characters: one that ends inside brackets, or
+/// a few of that length on one album. What follows comes from the track list, or from the file
+/// name if that has it.
+fn cut_titles(album: i64, songs: &[&Song], online: &Online) -> Option<Gap> {
+    // One that ends with its brackets closed is whole: "Burn It Down (Tom Swoon Remix)".
+    let long: Vec<usize> = (0..songs.len())
+        .filter(|at| {
+            songs[*at]
+                .tags
+                .title
+                .as_deref()
+                .is_some_and(|t| t.chars().count() == CUT_AT && !t.ends_with([')', ']']))
+        })
+        .collect();
+    let open = |title: &str| {
+        title.matches('(').count() > title.matches(')').count()
+            || title.matches('[').count() > title.matches(']').count()
+    };
+    let opened = long.iter().any(|at| songs[*at].tags.title.as_deref().is_some_and(open));
+    if !opened && long.len() < 2 {
         return None;
     }
-    Some(Gap {
-        key: key(Kind::NoNumbers, &album.to_string(), &changes),
-        kind: Kind::NoNumbers,
-        album: Some(album),
-        question: "Should these songs take their track numbers from their files?".to_owned(),
-        evidence: vec![format!(
-            "{} no track number, but {} file names start with one.",
-            plural(changes.len(), "song has", "songs have"),
-            if changes.len() == 1 { "its" } else { "their" }
-        )],
-        suggestion: None,
-        alternatives: Vec::new(),
-        open: false,
-        can_look_up: false,
-        found: Vec::new(),
+    let mut changes = Vec::new();
+    let (mut listed, mut filed) = (0, 0);
+    for &at in &long {
+        let song = songs[at];
+        let Some(title) = song.tags.title.as_deref() else { continue };
+        if let Some(whole) = online.listing[at].and_then(|entry| entry.whole(title)) {
+            changes.push(change(song, Field::Title, Some(whole)));
+            listed += 1;
+        } else if let Some(whole) =
+            title_from_file(song).filter(|whole| track_list::is_cut(title, whole))
+        {
+            changes.push(change(song, Field::Title, Some(whole)));
+            filed += 1;
+        }
+    }
+    let mut evidence = vec![format!(
+        "{} 30 characters long, where the oldest kind of tag cuts titles off.",
+        plural(long.len(), "title is", "titles are")
+    )];
+    if filed > 0 {
+        evidence.push(format!(
+            "{} the rest.",
+            if filed == 1 { "A file name has" } else { "Their file names have" }
+        ));
+    }
+    evidence.extend(online.says(listed, long.len()).map(|says| {
+        says.replace("lists them.", "lists them whole.").replace("lists it.", "lists it whole.")
+    }));
+    let about = long.iter().map(|at| change(songs[*at], Field::Title, None)).collect();
+    PerSong {
+        kind: Kind::CutTitles,
+        question: "Were these titles cut short?",
+        evidence,
+        about,
+        // Only worth asking about without an answer, once looking it up is allowed.
+        can_look_up: listed + filed < long.len() && online.can_ask && online.allowed,
         changes,
-        all: Vec::new(),
-        source: "file",
-    })
+        source: if listed > 0 { online.source() } else { "file" },
+    }
+    .gap(album)
+}
+
+/// Songs without a track number, which their album's track list or their file names have.
+fn numbers(album: i64, songs: &[&Song], online: &Online) -> Option<Gap> {
+    let numberless: Vec<usize> =
+        (0..songs.len()).filter(|at| songs[*at].tags.number.is_none()).collect();
+    if numberless.is_empty() {
+        return None;
+    }
+    let mut changes = Vec::new();
+    let (mut listed, mut filed) = (0, 0);
+    for &at in &numberless {
+        let song = songs[at];
+        let from_file = from_file(&song.path).and_then(|(number, _)| number);
+        let number = match online.listing[at] {
+            Some(entry) => {
+                listed += 1;
+                Some(entry.number)
+            }
+            None => from_file.filter(|n| (1..100).contains(n)).inspect(|_| filed += 1),
+        };
+        if let Some(number) = number {
+            changes.push(change(song, Field::Number, Some(number.to_string())));
+        }
+    }
+    let mut evidence =
+        vec![format!("{} no track number.", plural(numberless.len(), "song has", "songs have"))];
+    if filed > 0 {
+        evidence
+            .push(format!("{} with one.", plural(filed, "file name starts", "file names start")));
+    }
+    evidence
+        .extend(online.says(listed, numberless.len()).map(|says| says.replace("lists", "places")));
+    // As it was before track lists, those with a number in their file names, so what was skipped
+    // stays skipped.
+    let in_files: Vec<usize> = numberless
+        .iter()
+        .copied()
+        .filter(|at| {
+            from_file(&songs[*at].path).and_then(|(n, _)| n).is_some_and(|n| (1..100).contains(&n))
+        })
+        .collect();
+    let about = (if in_files.is_empty() { &numberless } else { &in_files })
+        .iter()
+        .map(|at| change(songs[*at], Field::Number, None))
+        .collect();
+    PerSong {
+        kind: Kind::NoNumbers,
+        question: if listed > 0 {
+            "Should these songs take their places from the album's track list?"
+        } else {
+            "Should these songs take their track numbers from their files?"
+        },
+        evidence,
+        about,
+        // Without numbers in the file names, only a lookup can say, once that's allowed.
+        can_look_up: listed + filed < numberless.len()
+            && online.can_ask
+            && (online.allowed || !changes.is_empty()),
+        changes,
+        source: if listed > 0 { online.source() } else { "file" },
+    }
+    .gap(album)
 }
 
 /// How untidy a name looks: punctuation at its ends, or a long word without a capital.
@@ -973,6 +1232,7 @@ mod tests {
             year: Some(2000),
             id: "releases/382845".into(),
             matched: Some(crate::lookup::Matched { songs: 3, of: 3 }),
+            listed: Vec::new(),
         };
         let answers = vec![
             Answer { site: Site::MusicBrainz, known: None },
@@ -982,6 +1242,7 @@ mod tests {
         let looked = Looked {
             answers: HashMap::from([(key, answers)]),
             sites: vec![Site::MusicBrainz, Site::Discogs],
+            allowed: true,
         };
         (library, looked)
     }
@@ -1061,6 +1322,7 @@ mod tests {
             year: None,
             id: "artist/x".into(),
             matched: None,
+            listed: Vec::new(),
         };
         let answers = vec![Answer { site: Site::MusicBrainz, known: Some(known) }];
         let looked = Looked {
@@ -1074,5 +1336,128 @@ mod tests {
         assert_eq!(gap.suggestion.as_deref(), Some("System of a Down"));
         assert_eq!(gap.alternatives, ["System Of A Down"]);
         assert_eq!((gap.changes.len(), gap.source, gap.can_look_up), (2, "musicbrainz", false));
+    }
+
+    /// What MusicBrainz lists for the first album, with each song a minute long.
+    fn listing(library: &Library, titles: &[(&str, &str)]) -> Looked {
+        let listed = (1..)
+            .zip(titles)
+            .map(|(number, (artist, title))| Listed {
+                disc: 1,
+                number,
+                title: (*title).to_owned(),
+                artist: (*artist).to_owned(),
+                featured: None,
+                duration_ms: Some(60_000),
+            })
+            .collect();
+        let known = Known {
+            site: Site::MusicBrainz,
+            title: String::new(),
+            artist: String::new(),
+            year: Some(2000),
+            id: "release-group/x".into(),
+            matched: None,
+            listed,
+        };
+        let answers = vec![Answer { site: Site::MusicBrainz, known: Some(known) }];
+        Looked {
+            answers: HashMap::from([(album_key(&library.albums()[0]), answers)]),
+            allowed: true,
+            ..Looked::default()
+        }
+    }
+
+    /// Each song a minute long.
+    fn minutes(songs: &[&str]) -> Library {
+        let library = library(songs);
+        let mut songs: Vec<Song> = library.albums()[0]
+            .songs
+            .iter()
+            .map(|(_, id)| library.song(*id).unwrap().clone())
+            .collect();
+        for song in &mut songs {
+            song.tags.duration_ms = 60_000;
+        }
+        Library::new(songs)
+    }
+
+    fn afters(gap: &Gap, field: Field) -> Vec<Option<&str>> {
+        gap.changes.iter().filter(|c| c.field == field).map(|c| c.after.as_deref()).collect()
+    }
+
+    #[test]
+    fn a_title_cut_short_is_whole_again() {
+        let songs = [
+            "x/01 Ewige Nacht (Feat. Azad Chaker).mp3 | A | X | 2000 | Ewige Nacht (Feat. Azad Chaker",
+            "x/02 Two.mp3 | A | X | 2000 | Two",
+        ];
+        let library = minutes(&songs);
+        let gaps = gaps(&library, &HashSet::new(), &Looked::default());
+        let gap = gaps.iter().find(|gap| gap.kind == Kind::CutTitles).unwrap();
+        assert_eq!(afters(gap, Field::Title), [Some("Ewige Nacht (Feat. Azad Chaker)")]);
+        assert_eq!(gap.source, "file");
+
+        // Without the rest in its file name, it takes a lookup.
+        let bare = [
+            "x/a.mp3 | A | X | 2000 | Ewige Nacht (Feat. Azad Chaker",
+            "x/b.mp3 | A | X | 2000 | Two",
+        ];
+        let library = minutes(&bare);
+        assert!(!found(&bare).iter().any(|(kind, ..)| *kind == Kind::CutTitles));
+        let looked = Looked { allowed: true, ..Looked::default() };
+        let waiting = gaps_of(&library, &looked);
+        let waiting = waiting.iter().find(|gap| gap.kind == Kind::CutTitles).unwrap();
+        assert!(waiting.can_look_up && waiting.changes.is_empty());
+
+        let looked =
+            listing(&library, &[("A", "Ewige Nacht (feat. Azad Chaker & Bo)"), ("A", "Two")]);
+        let gaps = gaps_of(&library, &looked);
+        let gap = gaps.iter().find(|gap| gap.kind == Kind::CutTitles).unwrap();
+        assert_eq!(afters(gap, Field::Title), [Some("Ewige Nacht (feat. Azad Chaker & Bo)")]);
+        assert_eq!((gap.source, gap.key.clone()), ("musicbrainz", waiting.key.clone()));
+    }
+
+    #[test]
+    fn untitled_songs_are_named_as_the_album_lists_them() {
+        let songs = [
+            "x/01 L.D - Clock Watching.mp3 | Various Artists | X | 2000 |",
+            "x/02 Hijak - Dally.mp3 | Various Artists | X | 2000 |",
+        ];
+        let library = minutes(&songs);
+        let before = gaps_of(&library, &Looked { allowed: true, ..Looked::default() });
+        let before = before.iter().find(|gap| gap.kind == Kind::NoTitles).unwrap();
+        assert_eq!(
+            afters(before, Field::Title),
+            [Some("L.D - Clock Watching"), Some("Hijak - Dally")]
+        );
+        assert!(before.can_look_up);
+
+        let looked = listing(&library, &[("L.D", "Clock Watching"), ("Hijak", "Dally")]);
+        let gaps = gaps_of(&library, &looked);
+        let gap = gaps.iter().find(|gap| gap.kind == Kind::NoTitles).unwrap();
+        assert_eq!(afters(gap, Field::Title), [Some("Clock Watching"), Some("Dally")]);
+        assert_eq!(afters(gap, Field::Artist), [Some("L.D"), Some("Hijak")]);
+        assert_eq!(
+            (gap.source, gap.can_look_up, gap.key.clone()),
+            ("musicbrainz", false, before.key.clone())
+        );
+    }
+
+    #[test]
+    fn a_track_list_says_where_songs_go() {
+        let songs = ["x/b.mp3 | A | X | 2000 | Second", "x/a.mp3 | A | X | 2000 | First"];
+        let library = minutes(&songs);
+        // Nothing to ask without a way to find out.
+        assert!(!found(&songs).iter().any(|(kind, ..)| *kind == Kind::NoNumbers));
+        let looked = listing(&library, &[("A", "First"), ("A", "Second")]);
+        let gaps = gaps_of(&library, &looked);
+        let gap = gaps.iter().find(|gap| gap.kind == Kind::NoNumbers).unwrap();
+        let numbers: Vec<_> =
+            gap.changes.iter().map(|c| (c.path.clone(), c.after.clone().unwrap())).collect();
+        assert_eq!(
+            numbers,
+            [("x/a.mp3".into(), "1".to_owned()), ("x/b.mp3".into(), "2".to_owned())]
+        );
     }
 }

@@ -12,6 +12,7 @@ use serde::Deserialize;
 use crate::{
     lookup::{self, Known, Matched, Site, plain_title},
     names,
+    track_list::Listed,
 };
 
 const API: &str = "https://api.discogs.com";
@@ -111,6 +112,7 @@ fn judge(
     if !(mostly_on_it || named) {
         return None;
     }
+    let songs_of = listed(&record.tracklist, &by);
     let year = match record.year {
         serde_json::Value::Number(year) => year.as_u64(),
         serde_json::Value::String(year) => year.get(..4).and_then(|year| year.parse().ok()),
@@ -124,7 +126,46 @@ fn judge(
         id,
         matched: (!theirs.is_empty() && !songs.is_empty())
             .then_some(Matched { songs: matched, of: songs.len() }),
+        listed: songs_of,
     })
+}
+
+/// The record's songs in order, as a track list. A medley is one song. Discs are told by
+/// positions such as "2-05"; on a record without them, songs are counted from the first.
+fn listed(list: &[Track], by: &str) -> Vec<Listed> {
+    let mut all: Vec<Listed> = Vec::new();
+    for track in list.iter().filter(|track| track.kind != "heading") {
+        let title = match track.title.trim() {
+            "" => {
+                track.sub_tracks.iter().map(|sub| sub.title.trim()).collect::<Vec<_>>().join(" / ")
+            }
+            title => title.to_owned(),
+        };
+        if title.is_empty() {
+            continue;
+        }
+        let disc = track
+            .position
+            .split_once('-')
+            .and_then(|(disc, _)| disc.trim().parse().ok())
+            .filter(|disc| *disc > 0)
+            .unwrap_or(1);
+        let number = all.iter().filter(|other| other.disc == disc).count() as u32 + 1;
+        let artist =
+            if track.artists.is_empty() { by.to_owned() } else { artist_of(&track.artists) };
+        let duration_ms = duration(&track.duration);
+        all.push(Listed { disc, number, title, artist, featured: None, duration_ms });
+    }
+    all
+}
+
+/// "3:45", or "1:02:03" for a long mix.
+fn duration(text: &str) -> Option<u64> {
+    let mut seconds = 0;
+    for part in text.trim().split(':') {
+        seconds = seconds * 60 + part.parse::<u64>().ok()?;
+    }
+    (seconds > 0).then_some(seconds * 1000)
 }
 
 /// The same name, or the same without what's added at its end, such as "EP" or "(Remix)".
@@ -207,6 +248,15 @@ struct Artist {
 struct Track {
     #[serde(default)]
     title: String,
+    /// "3", "A1", or "2-05" on a second disc.
+    #[serde(default)]
+    position: String,
+    /// "3:45", or empty.
+    #[serde(default)]
+    duration: String,
+    /// Only where it isn't the record's, as on a compilation.
+    #[serde(default)]
+    artists: Vec<Artist>,
     /// "track", or "heading" for a side's or a disc's name, or "index" for a medley.
     #[serde(rename = "type_", default)]
     kind: String,
@@ -277,6 +327,33 @@ mod tests {
         let songs = ["Gnocchi", "Lunar Civilization", "Life On Mars"];
         let known = judge(record(json), "x".into(), None, "Destination Goa 5", &songs).unwrap();
         assert_eq!((known.artist.as_str(), known.year), ("Various Artists", Some(1997)));
+    }
+
+    #[test]
+    fn its_songs_are_its_track_list() {
+        let json = r#"{"title": "Set", "year": 2001, "artists": [{"name": "Various"}],
+            "tracklist": [
+                {"type_": "heading", "title": "CD1", "position": ""},
+                {"type_": "track", "position": "1-01", "title": "Gnocchi", "duration": "7:05",
+                 "artists": [{"name": "Lunar (2)", "join": ""}]},
+                {"type_": "index", "position": "1-02", "title": "", "sub_tracks": [
+                    {"type_": "track", "title": "Part A"}, {"type_": "track", "title": "Part B"}]},
+                {"type_": "track", "position": "2-01", "title": "Mars", "duration": ""}
+            ]}"#;
+        let known = judge(record(json), "x".into(), None, "Set", &[]).unwrap();
+        let listed: Vec<(u32, u32, &str, &str, Option<u64>)> = known
+            .listed
+            .iter()
+            .map(|l| (l.disc, l.number, l.title.as_str(), l.artist.as_str(), l.duration_ms))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                (1, 1, "Gnocchi", "Lunar", Some(425_000)),
+                (1, 2, "Part A / Part B", "Various Artists", None),
+                (2, 1, "Mars", "Various Artists", None),
+            ]
+        );
     }
 
     #[test]

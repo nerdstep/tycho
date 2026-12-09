@@ -30,6 +30,7 @@ import { smallCover } from '@/lib/covers'
 import { count, number } from '@/lib/format'
 import { ago } from '@/lib/stars'
 import { useRun, type Places, type Sky } from '@/lib/state'
+import { isWaiting, toAsk } from '@/lib/tidy'
 import { cn } from '@/lib/utils'
 
 import { Cover } from './Cover'
@@ -42,6 +43,7 @@ const KINDS: Record<Gap['kind'], string> = {
   years: 'Years disagree',
   noTitles: 'No titles',
   numberedTitles: 'Numbers in titles',
+  cutTitles: 'Titles cut short',
   genres: 'Genres disagree',
   noNumbers: 'No track numbers',
 }
@@ -81,8 +83,10 @@ export function TidyPage({
   onChange: () => void
 }) {
   const run = useRun()
-  const [gap] = tidy.gaps
-  const next = tidy.gaps.slice(1, 4)
+  const gaps = toAsk(tidy.gaps)
+  const waiting = tidy.gaps.filter((later) => isWaiting(later) && later.canLookUp)
+  const [gap] = gaps
+  const next = gaps.slice(1, 4)
   /** What came of the last writing into files that didn't all work, until it's put away. */
   const [written, setWritten] = useState<Outcome | null>(null)
   /** That writing into files worked, for a moment. */
@@ -120,6 +124,23 @@ export function TidyPage({
     },
     [onChange],
   )
+  /** Whether a waiting gap is being looked up quietly. One at a time, while nothing else is. */
+  const isQuiet = useRef(false)
+  useEffect(() => {
+    if (!tidy.lookups || isQuiet.current || looking !== null) return
+    const quiet = waiting.find((later) => !tried.current.has(later.key))
+    if (!quiet) return
+    tried.current.add(quiet.key)
+    isQuiet.current = true
+    // Nothing to say if it fails: it just isn't asked. Either way, on to the next.
+    api
+      .lookUp(quiet.key)
+      .catch(() => {})
+      .finally(() => {
+        isQuiet.current = false
+        onChange()
+      })
+  }, [tidy.lookups, waiting, looking, onChange])
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-3 pt-1 pb-8 wide:px-5">
@@ -134,11 +155,18 @@ export function TidyPage({
       <div className="mt-2 mb-5 max-w-2xl">
         <h1 className="text-2xl">Tidy up</h1>
         <p className="mt-1 text-muted-foreground">
-          {tidy.gaps.length === 0
+          {gaps.length === 0
             ? 'Nothing left to tidy.'
-            : `${count(tidy.gaps.length, 'gap')} in your tags, the ones you’d notice first at the top.`}{' '}
+            : `${count(gaps.length, 'gap')} in your tags, the ones you’d notice first at the top.`}{' '}
           Fixes show in Tycho right away, and reach your files only when you apply them.
         </p>
+        {tidy.lookups && waiting.length > 0 && (
+          <p className="mt-1 flex items-center gap-2 text-[13px] text-muted-foreground">
+            <LoaderCircle className="size-3.5 animate-spin" />
+            Looking up {count(waiting.length, 'more album')} online, for their titles and track
+            numbers.
+          </p>
+        )}
       </div>
 
       {gap && justFixed && (
@@ -356,6 +384,8 @@ function Question({
     setTyping(false)
   }
   const songs = new Set(gap.changes.map((change) => change.song)).size
+  /** Nothing to take until a lookup finds it, which only some questions ask for. */
+  const waits = !gap.open && gap.changes.length === 0
 
   return (
     <section
@@ -427,68 +457,72 @@ function Question({
         </div>
       )}
 
-      <div className="mt-4">
-        {typing ? (
-          <label className="block">
-            <span className="mb-1.5 block text-[13px] text-muted-foreground">
-              {isYear ? 'The year it came out' : 'Your own'}
-            </span>
-            <input
-              ref={input}
-              value={value}
-              onChange={(e) => setValue(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') accept()
-                if (e.key === 'Escape' && canCancel) {
-                  // Not also back out of Tidy up.
-                  e.stopPropagation()
-                  cancel()
-                }
-              }}
-              inputMode={isYear ? 'numeric' : 'text'}
-              placeholder={isYear ? 'Year' : ''}
-              autoComplete="off"
-              spellCheck={false}
-              className="h-10 w-full max-w-xs rounded-lg border bg-background px-3 font-heading text-lg caret-primary outline-none select-text focus:border-input focus:ring-3 focus:ring-ring/50"
-            />
-          </label>
-        ) : gap.suggestion !== null ? (
-          <div>
-            <span className="block text-[13px] text-muted-foreground">Suggested</span>
-            <span className="font-heading text-2xl">{gap.suggestion}</span>
-            {gap.alternatives.length > 0 && (
-              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                <span className="text-[13px] text-muted-foreground">Or</span>
-                {gap.alternatives.map((other) => (
-                  <Button
-                    key={other}
-                    variant="outline"
-                    size="sm"
-                    title={`Use ${other} instead`}
-                    disabled={isSaving}
-                    onClick={() => onAccept(other)}
-                  >
-                    {other}
-                  </Button>
-                ))}
-              </div>
-            )}
-          </div>
-        ) : (
-          <Changes changes={gap.changes} />
-        )}
-        <p className="mt-2 text-[13px] text-muted-foreground">
-          {typing || gap.suggestion !== null
-            ? `For ${count(songs, 'song')}.`
-            : `Changes ${count(gap.changes.length, 'tag')} on ${count(songs, 'song')}.`}
-        </p>
-      </div>
+      {!waits && (
+        <div className="mt-4">
+          {typing ? (
+            <label className="block">
+              <span className="mb-1.5 block text-[13px] text-muted-foreground">
+                {isYear ? 'The year it came out' : 'Your own'}
+              </span>
+              <input
+                ref={input}
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') accept()
+                  if (e.key === 'Escape' && canCancel) {
+                    // Not also back out of Tidy up.
+                    e.stopPropagation()
+                    cancel()
+                  }
+                }}
+                inputMode={isYear ? 'numeric' : 'text'}
+                placeholder={isYear ? 'Year' : ''}
+                autoComplete="off"
+                spellCheck={false}
+                className="h-10 w-full max-w-xs rounded-lg border bg-background px-3 font-heading text-lg caret-primary outline-none select-text focus:border-input focus:ring-3 focus:ring-ring/50"
+              />
+            </label>
+          ) : gap.suggestion !== null ? (
+            <div>
+              <span className="block text-[13px] text-muted-foreground">Suggested</span>
+              <span className="font-heading text-2xl">{gap.suggestion}</span>
+              {gap.alternatives.length > 0 && (
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                  <span className="text-[13px] text-muted-foreground">Or</span>
+                  {gap.alternatives.map((other) => (
+                    <Button
+                      key={other}
+                      variant="outline"
+                      size="sm"
+                      title={`Use ${other} instead`}
+                      disabled={isSaving}
+                      onClick={() => onAccept(other)}
+                    >
+                      {other}
+                    </Button>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <Changes changes={gap.changes} />
+          )}
+          <p className="mt-2 text-[13px] text-muted-foreground">
+            {typing || gap.suggestion !== null
+              ? `For ${count(songs, 'song')}.`
+              : `Changes ${count(gap.changes.length, 'tag')} on ${count(songs, 'song')}.`}
+          </p>
+        </div>
+      )}
 
       <div className="mt-4 flex flex-wrap gap-2">
-        <Button onClick={accept} disabled={!valid || isSaving}>
-          <Check />
-          {typing ? 'Use this' : 'Accept'}
-        </Button>
+        {!waits && (
+          <Button onClick={accept} disabled={!valid || isSaving}>
+            <Check />
+            {typing ? 'Use this' : 'Accept'}
+          </Button>
+        )}
         {gap.open && !typing && (
           <Button variant="outline" onClick={() => setTyping(true)}>
             <Pencil />
