@@ -134,6 +134,9 @@ pub enum Kind {
     /// The album's name is in its songs' artist tag, after the album's artist: "Revealomatic - No
     /// Bull Halfstep" on an album called "Disc A: The Soft Core".
     AlbumInArtist,
+    /// The album's name was cut off inside brackets, and a song's title or file name has it
+    /// whole: "DIRECT FEED (04" and "DIRECT FEED (04-02-07)".
+    CutAlbum,
 }
 
 /// Something the tags leave out or disagree on, and what Tycho suggests.
@@ -197,7 +200,7 @@ impl Gap {
             Kind::NoYear | Kind::Years => "Year",
             Kind::Spellings => "Spelling",
             Kind::Artist => "Artist",
-            Kind::AlbumInArtist => "Album",
+            Kind::AlbumInArtist | Kind::CutAlbum => "Album",
             Kind::Genres => "Genre",
             Kind::NoTitles | Kind::NumberedTitles | Kind::CutTitles => "Titles",
             Kind::NoNumbers => "Track numbers",
@@ -442,6 +445,7 @@ pub fn gaps(library: &Library, skipped: &HashSet<String>, looked: &Looked) -> Ve
         let known = answers.iter().filter_map(|answer| answer.known.as_ref());
         credits.extend(known.filter_map(|known| credited(album, &songs, known)).take(1));
         named.extend(album_in_artist(album, &songs));
+        named.extend(cut_album(album, &songs));
         let online = Online::new(&songs, answers, looked);
         // A folder of singles has no one year or genre, and its songs no order.
         let collection = songs.len() > MOST_SONGS || names::key(&album.title).contains("singles");
@@ -464,7 +468,9 @@ pub fn gaps(library: &Library, skipped: &HashSet<String>, looked: &Looked) -> Ve
     let weight = |gap: &Gap| {
         let kind = match gap.kind {
             Kind::NoYear => 5.0,
-            Kind::Spellings | Kind::Years | Kind::Artist | Kind::AlbumInArtist => 4.0,
+            Kind::Spellings | Kind::Years | Kind::Artist | Kind::AlbumInArtist | Kind::CutAlbum => {
+                4.0
+            }
             Kind::NoTitles | Kind::NumberedTitles | Kind::CutTitles => 3.0,
             Kind::Genres => 2.0,
             Kind::NoNumbers => 1.0,
@@ -483,6 +489,61 @@ pub fn gaps(library: &Library, skipped: &HashSet<String>, looked: &Looked) -> Ve
         found.insert(first.unwrap_or(found.len()), gap);
     }
     found
+}
+
+/// An album whose name was cut off inside brackets, when a song's title or file name has it whole:
+/// "DIRECT FEED (04" and a song called "DIRECT FEED (04-02-07)". Its whole name is from where the
+/// cut one starts to where the brackets close.
+fn cut_album(album: &Album, songs: &[&Song]) -> Option<Gap> {
+    let name = album.title.as_str();
+    let opened = name.matches('(').count() > name.matches(')').count()
+        || name.matches('[').count() > name.matches(']').count();
+    if !opened {
+        return None;
+    }
+    let whole_in = |text: &str| -> Option<String> {
+        // The same length in bytes either way, so where it starts is the same in both.
+        let start = text.to_ascii_lowercase().find(&name.to_ascii_lowercase())?;
+        let rest = &text[start..];
+        let close = rest[name.len()..].find([')', ']'])? + name.len() + 1;
+        Some(rest[..close].to_owned()).filter(|whole| whole.len() > name.len())
+    };
+    let titles = songs.iter().filter_map(|song| {
+        let title = song.tags.title.as_deref()?;
+        Some((whole_in(title)?, format!("A song is called \u{201c}{title}\u{201d}.")))
+    });
+    let files = songs.iter().filter_map(|song| {
+        let file = song.path.file_stem()?.to_string_lossy().into_owned();
+        Some((whole_in(&file)?, format!("A file is called \u{201c}{file}\u{201d}.")))
+    });
+    let (whole, because) = titles.chain(files).next()?;
+    let changes: Vec<Change> = songs
+        .iter()
+        .filter(|song| song.tags.album.as_deref() == Some(name))
+        .map(|song| change(song, Field::Album, Some(whole.clone())))
+        .collect();
+    if changes.is_empty() {
+        return None;
+    }
+    let source = if because.starts_with("A file") { "file" } else { "song" };
+    let evidence =
+        vec![format!("Its name, \u{201c}{name}\u{201d}, stops inside brackets."), because];
+    Some(Gap {
+        key: key(Kind::CutAlbum, &album_key(album), &changes),
+        kind: Kind::CutAlbum,
+        album: Some(album.id),
+        question: "Was the album\u{2019}s name cut short?".to_owned(),
+        evidence,
+        suggestion: Some(whole),
+        alternatives: Vec::new(),
+        open: true,
+        can_look_up: false,
+        found: Vec::new(),
+        changes,
+        all: Vec::new(),
+        kept: Vec::new(),
+        source,
+    })
 }
 
 /// An album whose songs' artist tag is its artist and then its name, or that of the series it's
@@ -570,8 +631,9 @@ fn year_in(name: &str) -> Option<u16> {
     None
 }
 
-/// The year of a whole date, such as "07/03/2007", "2007-03-07" or "7.3.2007".
-fn dated(text: &str) -> Option<u16> {
+/// The year of a whole date, such as "07/03/2007", "2007-03-07" or "7.3.2007". With a two-digit
+/// year, as in "04-02-07", also the year it would be read the other way round, year first.
+fn dated(text: &str) -> Option<(u16, Option<u16>)> {
     text.split(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | '[' | ']' | ',')).find_map(
         |word| {
             let parts: Vec<&str> = word.split(['/', '-', '.']).collect();
@@ -583,14 +645,35 @@ fn dated(text: &str) -> Option<u16> {
                 return None;
             }
             let short = |part: &str| part.len() <= 2;
-            let year = match (a.len(), c.len()) {
-                (4, _) if short(b) && short(c) => a,
-                (_, 4) if short(a) && short(b) => c,
-                _ => return None,
-            };
-            year.parse().ok().filter(|year| (1900..=2099).contains(year))
+            let full = |year: &str| year.parse().ok().filter(|year| (1900..=2099).contains(year));
+            match (a.len(), b.len(), c.len()) {
+                (4, _, _) if short(b) && short(c) => Some((full(a)?, None)),
+                (_, _, 4) if short(a) && short(b) => Some((full(c)?, None)),
+                // Day and month, or month and day, and then the year, as most write it. Only
+                // two digits each, so "Mix 1.2.3" isn't a date.
+                (2, 2, 2) => {
+                    let [a, b, c] = [a, b, c].map(|part| part.parse::<u16>().unwrap_or(0));
+                    let day_and_month = |x: u16, y: u16| {
+                        (1..=31).contains(&x) && (1..=31).contains(&y) && (x <= 12 || y <= 12)
+                    };
+                    let last = day_and_month(a, b).then(|| century(c));
+                    let first =
+                        ((1..=12).contains(&b) && (1..=31).contains(&c)).then(|| century(a));
+                    match (last, first) {
+                        (Some(last), first) => Some((last, first.filter(|first| *first != last))),
+                        (None, Some(first)) => Some((first, None)),
+                        (None, None) => None,
+                    }
+                }
+                _ => None,
+            }
         },
     )
+}
+
+/// A two-digit year: up to 30 in this century, and the rest in the last.
+fn century(year: u16) -> u16 {
+    if year <= 30 { 2000 + year } else { 1900 + year }
 }
 
 /// The folders an album's songs are in, and the ones above those, which a disc set has.
@@ -629,11 +712,14 @@ fn years(album: &Album, songs: &[&Song]) -> Option<Gap> {
             .chain(files)
             .find_map(|(name, because)| Some((year_in(&name)?, because)));
         // A song can be called "1999", so only a whole date in its title, as a recorded mix has.
+        let mut other = None;
         let found = found.or_else(|| {
             songs.iter().find_map(|song| {
                 let title = song.tags.title.as_deref()?;
                 let because = format!("A song is called \u{201c}{title}\u{201d}.");
-                Some((dated(title)?, because))
+                let (year, read_otherwise) = dated(title)?;
+                other = read_otherwise;
+                Some((year, because))
             })
         });
         let source = match &found {
@@ -643,7 +729,7 @@ fn years(album: &Album, songs: &[&Song]) -> Option<Gap> {
             Some(_) => "file",
             None => "none",
         };
-        let (suggestion, evidence) = match &found {
+        let (suggestion, mut evidence) = match &found {
             Some((year, because)) => (
                 Some(year.to_string()),
                 vec!["No song on it has a year.".to_owned(), because.clone()],
@@ -657,6 +743,12 @@ fn years(album: &Album, songs: &[&Song]) -> Option<Gap> {
                 ],
             ),
         };
+        if let (Some((year, _)), Some(other)) = (&found, other) {
+            evidence.push(format!(
+                "Its year has two digits, so it\u{2019}s {year} if the day or month comes first, \
+                 or {other} if the year does."
+            ));
+        }
         let after = suggestion.clone();
         let changes: Vec<Change> =
             songs.iter().map(|song| change(song, Field::Year, after.clone())).collect();
@@ -668,7 +760,7 @@ fn years(album: &Album, songs: &[&Song]) -> Option<Gap> {
             question: "When did this album come out?".to_owned(),
             evidence,
             suggestion,
-            alternatives: Vec::new(),
+            alternatives: other.map(|other| other.to_string()).into_iter().collect(),
             open: true,
             can_look_up,
             found: Vec::new(),
@@ -1347,12 +1439,34 @@ mod tests {
     fn a_whole_date_in_a_song_title_is_its_year() {
         let songs = ["x/mix.mp3 | Audio1 | Primary Element | | Primary Element 07/03/2007"];
         assert_eq!(found(&songs), [(Kind::NoYear, Some("2007".into()), 1)]);
-        assert_eq!(dated("Live (2007-03-07)"), Some(2007));
-        assert_eq!(dated("Mix 7.3.2007"), Some(2007));
+        assert_eq!(dated("Live (2007-03-07)"), Some((2007, None)));
+        assert_eq!(dated("Mix 7.3.2007"), Some((2007, None)));
         // A song called "1999" says nothing about when its album came out.
         assert_eq!(dated("1999"), None);
         assert_eq!(dated("Remix 2/3"), None);
         assert_eq!(dated("Live 12-2007"), None);
+        assert_eq!(dated("Mix 1.2.3"), None);
+        // Two digits for the year: most likely last, but it could be first.
+        assert_eq!(dated("DIRECT FEED (04-02-07)"), Some((2007, Some(2004))));
+        assert_eq!(dated("Show 25.12.98"), Some((1998, None)));
+        assert_eq!(dated("Set 98-12-25"), Some((1998, None)));
+    }
+
+    #[test]
+    fn an_album_name_cut_short_is_whole_again_and_dated() {
+        let songs = [
+            "Mixes/LM Radio - DIRECT FEED (04-02-07).mp3 | Direct Feed | DIRECT FEED (04 | | DIRECT FEED (04-02-07)",
+        ];
+        let gaps = gaps_of(&library(&songs), &Looked::default());
+        let kinds: Vec<Kind> = gaps.iter().map(|gap| gap.kind).collect();
+        assert_eq!(kinds, [Kind::CutAlbum, Kind::NoYear]);
+        assert_eq!(gaps[0].suggestion.as_deref(), Some("DIRECT FEED (04-02-07)"));
+        assert_eq!(gaps[0].changes[0].field, Field::Album);
+        assert_eq!(gaps[1].suggestion.as_deref(), Some("2007"));
+        assert_eq!(gaps[1].alternatives, ["2004"]);
+        // A name with its brackets closed is whole.
+        let whole = ["x/a.mp3 | A | Album (Live) | 2000 | Album (Live at Home)"];
+        assert!(!found(&whole).iter().any(|(kind, ..)| *kind == Kind::CutAlbum));
     }
 
     fn grounded() -> (Library, Looked) {

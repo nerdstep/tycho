@@ -54,6 +54,7 @@ const KINDS: Record<Gap['kind'], string> = {
   numberedTitles: 'Numbers in titles',
   cutTitles: 'Titles cut short',
   albumInArtist: 'Album name in the artist',
+  cutAlbum: 'Album name cut short',
   genres: 'Genres disagree',
   noNumbers: 'No track numbers',
 }
