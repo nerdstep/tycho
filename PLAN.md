@@ -44,6 +44,7 @@ Since 6 December 2026 it's built for macOS as well, without the panel or the med
 - **Retired songs stay on their albums,** dimmed and marked, and they're brought back from the same menu. An album whose songs are all retired stays in Albums, in black and white and marked "Retired", so it isn't taken for an uncharted one, which is only dim. It leaves the star field.
 - **Shuffle, the daily signal and the time dial pass over both.** The signal doesn't count an album's retired songs, and leaves the album out when all that's left of it is resting.
 - **Playing an album skips its retired songs,** and plays its rested ones. Picking a retired song itself still plays it, and so does playing an album that has nothing else.
+- **Albums can show only those with a resting or a retired song,** to bring them back from there. Each choice is there while some album fits it. Uncharted and Fading leave out albums whose songs are all retired, as those aren't to be rediscovered.
 - **There's no "keep".** It was planned as a third verdict, and dropped: plays already say what's loved, and a mark for favourites would be a rating by another name.
 
 **The daily signal.** Once a day Tycho offers one forgotten album and says why: "From 2008. Uncharted. You have 3 more by them." It can be played, swapped, dismissed or ignored. While nothing plays, it waits in the player, laid out like what's playing, and in the panel. While something plays, it's at the top of the albums instead. In the star field, it calls out with orange rings. It never sends a notification.

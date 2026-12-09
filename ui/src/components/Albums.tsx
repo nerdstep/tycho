@@ -5,18 +5,23 @@ import { count, number } from '@/lib/format'
 import { chartedOf, isFading } from '@/lib/stars'
 import type { Sky } from '@/lib/state'
 import { cn } from '@/lib/utils'
+import { isResting } from '@/lib/verdicts'
 
 import { SignalCard } from './SignalCard'
 import { GRID, Tile } from './Tile'
 
-type Show = 'all' | 'uncharted' | 'fading'
+type Show = 'all' | 'uncharted' | 'fading' | 'resting' | 'retired'
 type Sort = 'artist' | 'year'
 
 const SHOW: [Show, string][] = [
   ['all', 'All'],
   ['uncharted', 'Uncharted'],
   ['fading', 'Fading'],
+  ['resting', 'Resting'],
+  ['retired', 'Retired'],
 ]
+/** Only there while some album has such a track. */
+const SOMETIMES: Show[] = ['resting', 'retired']
 const SORT: [Sort, string][] = [
   ['artist', 'By artist'],
   ['year', 'By year'],
@@ -64,13 +69,26 @@ export const Albums = memo(function Albums({
     () => new Set(albums.flatMap((album) => album.songs.map((song) => song.track))).size,
     [albums],
   )
-  const shown = useMemo(() => {
-    const fits = {
+  const fits = useMemo(() => {
+    // A retired album isn't one to rediscover.
+    const isKept = (album: Album) => album.songs.some((song) => !song.retired)
+    return {
       all: () => true,
-      uncharted: (album: Album) => chartedOf(album, sky.heard) === 0,
-      fading: (album: Album) => isFading(album, sky.heard, sky.now),
+      uncharted: (album: Album) => isKept(album) && chartedOf(album, sky.heard) === 0,
+      fading: (album: Album) => isKept(album) && isFading(album, sky.heard, sky.now),
+      resting: (album: Album) => album.songs.some((song) => isResting(song, sky.now)),
+      retired: (album: Album) => album.songs.some((song) => song.retired),
     }
-    const found = albums.filter(fits[show])
+  }, [sky])
+  const options = useMemo(
+    () => SHOW.filter(([option]) => !SOMETIMES.includes(option) || albums.some(fits[option])),
+    [albums, fits],
+  )
+  // Once the last one is brought back, there's nothing left to show there.
+  const showing = options.some(([option]) => option === show) ? show : 'all'
+  if (showing !== show) setShow(showing)
+  const shown = useMemo(() => {
+    const found = albums.filter(fits[showing])
     const year = (album: Album) => album.year ?? Infinity
     // Sorting keeps the order of those that are equal, so it's still by artist within a year.
     const sorted = sort === 'artist' ? found : found.toSorted((a, b) => compare(year(a), year(b)))
@@ -79,7 +97,7 @@ export const Albums = memo(function Albums({
       const isFirst = i === 0 || groupOf(sorted[i - 1], sort) !== group
       return { album, group: isFirst ? group : undefined }
     })
-  }, [albums, sky, show, sort])
+  }, [albums, fits, showing, sort])
   const groups = shown.flatMap(({ group }) => group ?? [])
   const offered = signal && albums.find((album) => album.id === signal.album)
 
@@ -114,8 +132,8 @@ export const Albums = memo(function Albums({
           </h1>
           <Choice
             label="Show"
-            options={SHOW}
-            value={show}
+            options={options}
+            value={showing}
             onChange={(v) => change(() => setShow(v))}
           />
           <Choice
@@ -127,7 +145,7 @@ export const Albums = memo(function Albums({
         </div>
         {shown.length === 0 && (
           <p className="py-16 text-center text-muted-foreground">
-            {show === 'fading'
+            {showing === 'fading'
               ? 'Nothing is fading. An album shows up here when you haven’t heard it for a month.'
               : 'You’ve charted something on every album.'}
           </p>

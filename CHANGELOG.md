@@ -4,7 +4,7 @@ Changes that people using Tycho will notice. Add a line under **Unreleased** as 
 
 ## Unreleased
 
-- **Rest and retire tracks.** The new **⋯** menu on each track, on an album, and next to the volume in the player can rest a track for 90 days or retire it. Shuffle and today's signal leave out both, and if the track is playing, Tycho skips to the next one. Playing an album skips its retired tracks, which also leave the star field, but they stay on their album, marked, so you can bring them back from the same menu. An album you retired shows in black and white. A retired track still plays if you pick it, and your files are never touched.
+- **Rest and retire tracks.** The new **⋯** menu on each track, on an album, and next to the volume in the player can rest a track for 90 days or retire it. Shuffle and today's signal leave out both, and if the track is playing, Tycho skips to the next one. Playing an album skips its retired tracks, which also leave the star field, but they stay on their album, marked, so you can bring them back from the same menu. An album you retired shows in black and white, and **Resting** and **Retired** next to **Fading** list the albums with tracks you rested or retired. A retired track still plays if you pick it, and your files are never touched.
 
 ## 0.2.0 (2026-12-08)
 

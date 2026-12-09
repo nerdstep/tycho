@@ -64,9 +64,10 @@ export const Tile = memo(function Tile({
           {album.title}
         </span>
         <span className="block truncate text-[13px] text-muted-foreground">
+          {/* First, as the rest can be cut off. */}
+          {isRetired && 'Retired · '}
           {album.artist}
           {album.year !== null && `, ${album.year}`}
-          {isRetired && ' · Retired'}
         </span>
       </button>
       {/* As tall as the cover, for the button in its corner. */}
