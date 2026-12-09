@@ -1,5 +1,6 @@
 //! Tycho's library, history and player. `PLAN.md` has the design behind them.
 
+pub mod cover_art;
 mod covers;
 mod db;
 mod deck;
@@ -20,7 +21,7 @@ mod tags;
 pub mod tidy;
 pub mod track_list;
 
-pub use covers::Covers;
+pub use covers::{Covers, Measured, as_jpeg, keep, measure, measure_file};
 pub use db::{Db, Ended, Fix, From, LeftOut, PastPlay, REST_MS, Song, Totals, Verdict, now};
 pub use deck::{Change, Deck, State};
 pub use library::{Album, Library, Matches};

@@ -282,8 +282,13 @@ export function App() {
                             ? 'Star field'
                             : 'Albums'
                     }
+                    lookups={tidy.lookups}
                     onBack={() => setOpened(null)}
                     onArtist={find}
+                    onAllowLookups={async () => {
+                      await api.allowLookups(true)
+                      await refreshTidy()
+                    }}
                   />
                 )}
               </>

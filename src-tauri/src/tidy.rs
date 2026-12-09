@@ -2,7 +2,8 @@
 
 use std::{
     collections::{BTreeMap, HashMap},
-    path::PathBuf,
+    fs,
+    path::{Path, PathBuf},
     sync::{
         Mutex, PoisonError,
         atomic::{AtomicBool, Ordering},
@@ -13,8 +14,10 @@ use anyhow::{Context, Result};
 use serde::Serialize;
 use tauri::{AppHandle, State};
 use tycho_core::{
-    Fix, discogs,
-    lookup::{self, Answer, Site},
+    Db, Fix,
+    cover_art::Offered,
+    discogs,
+    lookup::{self, Answer, Known, Site},
     tidy::{self, Change, Field, Gap, Kind, Looked},
     track_list::Ours,
 };
@@ -40,6 +43,8 @@ pub struct Lookups {
     allowed: AtomicBool,
     discogs: Mutex<Option<String>>,
     found: Mutex<HashMap<String, Vec<Answer>>>,
+    /// The covers the sites have for an album, by its key, once someone asked for them.
+    offers: Mutex<HashMap<String, Vec<Offered>>>,
 }
 
 impl Lookups {
@@ -48,6 +53,7 @@ impl Lookups {
             allowed: AtomicBool::new(allowed),
             discogs: Mutex::new(discogs),
             found: Mutex::default(),
+            offers: Mutex::default(),
         }
     }
 
@@ -59,12 +65,16 @@ impl Lookups {
         self.discogs.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
-    fn found(&self) -> std::sync::MutexGuard<'_, HashMap<String, Vec<Answer>>> {
+    pub(crate) fn found(&self) -> std::sync::MutexGuard<'_, HashMap<String, Vec<Answer>>> {
         self.found.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    pub(crate) fn offers(&self) -> std::sync::MutexGuard<'_, HashMap<String, Vec<Offered>>> {
+        self.offers.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// The sites that can be asked, in the order they are.
-    fn sites(&self) -> Vec<Site> {
+    pub(crate) fn sites(&self) -> Vec<Site> {
         let mut sites = vec![Site::MusicBrainz];
         sites.extend(self.discogs().map(|_| Site::Discogs));
         sites
@@ -74,8 +84,35 @@ impl Lookups {
 /// The gaps, with what was looked up for them.
 fn gaps(tycho: &Tycho) -> Result<Vec<Gap>> {
     let skips = tycho.open_db()?.skips()?;
-    let looked = Looked { answers: tycho.lookups.found().clone(), sites: tycho.lookups.sites() };
+    let looked = Looked {
+        answers: tycho.lookups.found().clone(),
+        sites: tycho.lookups.sites(),
+        coverless: coverless(tycho),
+    };
     Ok(tidy::gaps(&tycho.library(), &skips, &looked))
+}
+
+/// The albums without a cover, or a picked one, by their keys. Each album's small cover is made
+/// once and kept, so after the first time this only reads what was kept.
+fn coverless(tycho: &Tycho) -> std::collections::HashSet<String> {
+    let albums: Vec<(String, Vec<PathBuf>)> = {
+        let library = tycho.library();
+        let albums = library.albums().iter().filter(|album| !album.loose);
+        albums
+            .map(|album| {
+                let files = library.songs_of(album).map(|song| song.path.clone()).collect();
+                (tidy::album_key(album), files)
+            })
+            .collect()
+    };
+    albums
+        .into_iter()
+        .filter(|(_, files)| {
+            let files: Vec<&Path> = files.iter().map(PathBuf::as_path).collect();
+            matches!(tycho.covers.small(&files), Ok(None))
+        })
+        .map(|(key, _)| key)
+        .collect()
 }
 
 /// One decision, which made fixes to one or more files.
@@ -91,6 +128,8 @@ struct DecisionView {
     applied: usize,
     /// What it set every tag to, when that's one value.
     value: Option<String>,
+    /// Whether it's a cover, which its fixes are the files of.
+    cover: bool,
     /// How many files it left out of the library, which no fix is needed for.
     left_out: usize,
     #[serde(skip)]
@@ -101,7 +140,12 @@ fn view(tycho: &Tycho) -> Result<TidyView> {
     let db = tycho.open_db()?;
     let gaps = gaps(tycho)?;
     let mut decisions: Vec<DecisionView> = Vec::new();
-    for fix in db.fixes()?.into_iter().rev() {
+    for mut fix in db.fixes()?.into_iter().rev() {
+        let cover = fix.field == Field::Cover;
+        // Where a cover is kept says nothing to anyone.
+        if cover {
+            fix.value = None;
+        }
         match decisions.last_mut() {
             Some(last) if last.at == fix.decided_at => {
                 last.fixes += 1;
@@ -114,6 +158,7 @@ fn view(tycho: &Tycho) -> Result<TidyView> {
                 fixes: 1,
                 applied: usize::from(fix.applied_at.is_some()),
                 value: fix.value,
+                cover,
                 left_out: 0,
                 varied: false,
             }),
@@ -131,6 +176,7 @@ fn view(tycho: &Tycho) -> Result<TidyView> {
                 fixes: 0,
                 applied: 0,
                 value: None,
+                cover: false,
                 left_out: 1,
                 varied: false,
             }),
@@ -174,9 +220,9 @@ pub fn set_discogs(tycho: State<'_, Tycho>, token: Option<String>) -> Result<(),
 }
 
 /// The album a gap is about, as it's looked up.
-struct Asked {
+pub(crate) struct Asked {
     /// What its answers are kept by.
-    key: String,
+    pub(crate) key: String,
     /// Unless it's a compilation.
     artist: Option<String>,
     title: String,
@@ -198,8 +244,13 @@ impl Asked {
 }
 
 fn album_of(tycho: &Tycho, gap: &Gap) -> Result<Asked> {
+    asked(tycho, gap.album.context("No album")?)
+}
+
+/// An album, as it's looked up.
+pub(crate) fn asked(tycho: &Tycho, album: i64) -> Result<Asked> {
     let library = tycho.library();
-    let album = gap.album.and_then(|id| library.album(id)).context("No album")?;
+    let album = library.album(album).context("No album")?;
     let songs: Vec<&tycho_core::Song> = library.songs_of(album).collect();
     let titles = tidy::compared(&songs);
     Ok(Asked {
@@ -246,7 +297,6 @@ pub fn look_up(tycho: State<'_, Tycho>, key: String) -> Result<TidyView, String>
             }
         } else if gap.can_look_up || gap.can_check.is_some() {
             let album = album_of(&tycho, &gap)?;
-            let artist = album.artist.as_deref();
             for site in tidy::asking_order(gap.kind, &tycho.lookups.sites()) {
                 let asked = tycho
                     .lookups
@@ -256,25 +306,7 @@ pub fn look_up(tycho: State<'_, Tycho>, key: String) -> Result<TidyView, String>
                 if asked {
                     continue;
                 }
-                let known = match site {
-                    Site::MusicBrainz => match lookup::album(artist, &album.title)? {
-                        Some(mut known) => {
-                            lookup::releases_of(&mut known, &album.ours())?;
-                            Some(known)
-                        }
-                        None => None,
-                    },
-                    Site::Discogs => {
-                        let token = tycho.lookups.discogs().context("Discogs has no token.")?;
-                        discogs::album(&token, artist, &album.title, &album.titles())?
-                    }
-                };
-                tycho
-                    .lookups
-                    .found()
-                    .entry(album.key.clone())
-                    .or_default()
-                    .push(Answer { site, known });
+                album_at(&tycho, &album, site)?;
                 // Filled, or gone, as there was nothing to fill after all.
                 match the(&tycho, &key) {
                     Ok(gap) if gap.can_look_up => {}
@@ -285,6 +317,58 @@ pub fn look_up(tycho: State<'_, Tycho>, key: String) -> Result<TidyView, String>
         view(&tycho)
     };
     look().map_err(|e| format!("{e:#}"))
+}
+
+/// What a site says about an album, asked once until Tycho closes. MusicBrainz is asked for its
+/// track list too.
+pub(crate) fn album_at(tycho: &Tycho, album: &Asked, site: Site) -> Result<Option<Known>> {
+    let found = tycho.lookups.found().get(&album.key).and_then(|answers| {
+        answers.iter().find(|answer| answer.site == site).map(|answer| answer.known.clone())
+    });
+    if let Some(known) = found {
+        return Ok(known);
+    }
+    let artist = album.artist.as_deref();
+    let known = match site {
+        Site::MusicBrainz => match lookup::album(artist, &album.title)? {
+            Some(mut known) => {
+                lookup::releases_of(&mut known, &album.ours())?;
+                Some(known)
+            }
+            None => None,
+        },
+        Site::Discogs => {
+            let token = tycho.lookups.discogs().context("Discogs has no token.")?;
+            discogs::album(&token, artist, &album.title, &album.titles())?
+        }
+    };
+    let answer = Answer { site, known: known.clone() };
+    tycho.lookups.found().entry(album.key.clone()).or_default().push(answer);
+    Ok(known)
+}
+
+/// The covers someone picked, by the files they're for, as the fixes say until they're undone.
+pub fn chosen_covers(db: &Db) -> Result<HashMap<PathBuf, PathBuf>> {
+    let fixes = db.fixes()?.into_iter().filter(|fix| fix.field == Field::Cover);
+    Ok(fixes.filter_map(|fix| Some((fix.path, PathBuf::from(fix.value?)))).collect())
+}
+
+/// Where picked covers, and the covers they replaced, are kept. Never deleted from, so a cover
+/// can always be put back.
+pub(crate) fn pictures(tycho: &Tycho, kind: &str) -> PathBuf {
+    tycho.folder.join("pictures").join(kind)
+}
+
+/// Whether a fix's file is a picture of its own, such as `cover.jpg`, rather than a music file.
+fn is_picture(path: &Path) -> bool {
+    let extension = path.extension().and_then(|e| e.to_str()).map(str::to_lowercase);
+    extension.is_some_and(|extension| ["jpg", "jpeg", "png"].contains(&extension.as_str()))
+}
+
+/// What a cover is, for the list of what will be written: "1200 × 1200".
+fn described(picture: Option<&str>) -> Option<String> {
+    let (width, height) = tycho_core::measure_file(Path::new(picture?))?;
+    Some(format!("{width} \u{d7} {height}"))
 }
 
 /// Where someone can search for an album themselves.
@@ -428,9 +512,18 @@ pub fn plan_writing(
         Ok(fixes
             .into_iter()
             .map(|fix| {
-                let (from, to) = match undoing {
-                    true => (fix.value, fix.before),
-                    false => (fix.before, fix.value),
+                let (from, to) = match (undoing, fix.field) {
+                    // A cover by its size, as it's in the file now, and as it will be.
+                    (false, Field::Cover) => {
+                        let now = tycho_core::measure_file(&fix.path)
+                            .map(|(width, height)| format!("{width} \u{d7} {height}"));
+                        (now, described(fix.value.as_deref()))
+                    }
+                    (true, Field::Cover) => {
+                        (described(fix.value.as_deref()), described(fix.before.as_deref()))
+                    }
+                    (true, _) => (fix.value, fix.before),
+                    (false, _) => (fix.before, fix.value),
                 };
                 Planned { path: fix.path, field: fix.field, from, to }
             })
@@ -449,9 +542,23 @@ fn write(tycho: &Tycho, fixes: &[Fix], undoing: bool) -> (Vec<i64>, Written) {
     let mut done = Vec::new();
     let mut written = Written::default();
     for (path, fixes) in by_file {
+        let failed = |why: String| NotWritten { path: path.clone(), why };
+        if is_picture(path) {
+            match place(tycho, path, &fixes, undoing) {
+                Ok(()) => {
+                    written.files += 1;
+                    done.extend(fixes.iter().map(|fix| fix.id));
+                }
+                Err(e) => written.failed.push(failed(format!("{e:#}"))),
+            }
+            continue;
+        }
         if playing.as_ref() == Some(path) {
-            let why = "It’s playing. Try again once it isn’t.".to_owned();
-            written.failed.push(NotWritten { path: path.clone(), why });
+            written.failed.push(failed("It’s playing. Try again once it isn’t.".to_owned()));
+            continue;
+        }
+        if !undoing && let Err(e) = keep_covers(tycho, path, &fixes) {
+            written.failed.push(failed(format!("{e:#}")));
             continue;
         }
         let tags: Vec<(Field, Option<&str>)> = fixes
@@ -469,6 +576,46 @@ fn write(tycho: &Tycho, fixes: &[Fix], undoing: bool) -> (Vec<i64>, Written) {
         }
     }
     (done, written)
+}
+
+/// Keeps the front cover a music file has, before a fix replaces it, so undoing can put it back.
+/// A fix to a file without one says so with nothing.
+fn keep_covers(tycho: &Tycho, path: &Path, fixes: &[&Fix]) -> Result<()> {
+    let Some(fix) = fixes.iter().find(|fix| fix.field == Field::Cover) else { return Ok(()) };
+    let kept = match tidy::front_cover(path).context("reading its cover failed")? {
+        Some(cover) => Some(tycho_core::keep(&pictures(tycho, "before"), &cover)?),
+        None => None,
+    };
+    let kept = kept.map(|kept| kept.to_string_lossy().into_owned());
+    tycho.open_db()?.set_before(fix.id, kept.as_deref())
+}
+
+/// Puts a picked cover next to the songs, such as `cover.jpg`, keeping one that was there, or
+/// with `undoing`, puts back what was there, or takes it away.
+fn place(tycho: &Tycho, path: &Path, fixes: &[&Fix], undoing: bool) -> Result<()> {
+    let fix = fixes.first().context("nothing to write")?;
+    if undoing {
+        match &fix.before {
+            Some(kept) => fs::copy(kept, path).map(drop).context("putting it back failed")?,
+            None => match fs::remove_file(path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(e).context("taking it away failed");
+                }
+                _ => {}
+            },
+        }
+        return Ok(());
+    }
+    let picked = fix.value.as_deref().context("no cover was picked")?;
+    let kept = match fs::read(path) {
+        Ok(there) => Some(tycho_core::keep(&pictures(tycho, "before"), &there)?),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e).context("reading the picture there failed"),
+    };
+    let kept = kept.map(|kept| kept.to_string_lossy().into_owned());
+    tycho.open_db()?.set_before(fix.id, kept.as_deref())?;
+    fs::copy(picked, path).context("writing the cover failed")?;
+    Ok(())
 }
 
 /// Writes the fixes of one decision, or of all of them, into their files.

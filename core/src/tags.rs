@@ -6,6 +6,7 @@ use anyhow::{Context, Result, ensure};
 use lofty::{
     config::{ParseOptions, WriteOptions},
     file::{AudioFile, TaggedFileExt},
+    picture::{Picture, PictureType},
     probe::Probe,
     tag::{
         Accessor, ItemKey, Tag, TagItem, TagType,
@@ -125,12 +126,14 @@ fn has(tag: &Tag, field: Field) -> bool {
             .into_iter()
             .any(|key| tag.get_string(key).is_some()),
         Field::Number => tag.track().is_some(),
-        _ => tag.get_string(key(field)).is_some(),
+        Field::Cover => !tag.pictures().is_empty(),
+        _ => key(field).is_some_and(|key| tag.get_string(key).is_some()),
     }
 }
 
-fn key(field: Field) -> ItemKey {
-    match field {
+/// Where a text field is kept. A cover isn't text.
+fn key(field: Field) -> Option<ItemKey> {
+    Some(match field {
         Field::Title => ItemKey::TrackTitle,
         Field::Artist => ItemKey::TrackArtist,
         Field::AlbumArtist => ItemKey::AlbumArtist,
@@ -138,7 +141,15 @@ fn key(field: Field) -> ItemKey {
         Field::Genre => ItemKey::Genre,
         Field::Year => ItemKey::RecordingDate,
         Field::Number => ItemKey::TrackNumber,
-    }
+        Field::Cover => return None,
+    })
+}
+
+/// The front cover in a music file, as it's stored there, if it has one.
+pub fn front_cover(path: &Path) -> Result<Option<Vec<u8>>> {
+    let file = Probe::open(path)?.guess_file_type()?.read()?;
+    let front = file.tags().iter().find_map(|tag| tag.get_picture_type(PictureType::CoverFront));
+    Ok(front.map(|picture| picture.data().to_vec()))
 }
 
 fn set(tag: &mut Tag, field: Field, value: Option<&str>) -> Result<()> {
@@ -156,10 +167,27 @@ fn set(tag: &mut Tag, field: Field, value: Option<&str>) -> Result<()> {
             tag.set_track(number.trim().parse().context("a track number has to be a number")?);
         }
         (Field::Number, None) => tag.remove_track(),
-        (field, Some(text)) => {
-            tag.insert_text(key(field), text.to_owned());
+        // The picture at that path becomes the front cover, or there's none.
+        (Field::Cover, picture) => {
+            tag.remove_picture_type(PictureType::CoverFront);
+            if let Some(path) = picture {
+                let mut file = fs::File::open(path).context("the cover is missing")?;
+                let mut picture =
+                    Picture::from_reader(&mut file).context("the cover isn't a picture")?;
+                picture.set_pic_type(PictureType::CoverFront);
+                tag.push_picture(picture);
+            }
         }
-        (field, None) => tag.remove_key(key(field)),
+        (field, Some(text)) => {
+            if let Some(key) = key(field) {
+                tag.insert_text(key, text.to_owned());
+            }
+        }
+        (field, None) => {
+            if let Some(key) = key(field) {
+                tag.remove_key(key);
+            }
+        }
     }
     Ok(())
 }
@@ -220,6 +248,26 @@ mod tests {
         let tags = read(&path).unwrap();
         assert_eq!((tags.year, tags.title), (None, None));
         assert_eq!(tags.artist.as_deref(), Some("Someone"));
+    }
+
+    #[test]
+    fn a_cover_is_written_and_taken_away_and_the_audio_stays() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a.wav");
+        wav(&path);
+        let print = fingerprint(&path).unwrap();
+        let cover = folder.path().join("cover.png");
+        image::DynamicImage::new_rgb8(12, 10).save(&cover).unwrap();
+        let cover_text = cover.to_string_lossy().into_owned();
+
+        write(&path, &[(Field::Cover, Some(&cover_text)), (Field::Title, Some("Song"))]).unwrap();
+        assert_eq!(front_cover(&path).unwrap(), Some(fs::read(&cover).unwrap()));
+        assert_eq!(read(&path).unwrap().title.as_deref(), Some("Song"));
+        assert_eq!(fingerprint(&path).unwrap(), print);
+
+        write(&path, &[(Field::Cover, None)]).unwrap();
+        assert_eq!(front_cover(&path).unwrap(), None);
+        assert_eq!(read(&path).unwrap().title.as_deref(), Some("Song"));
     }
 
     #[test]

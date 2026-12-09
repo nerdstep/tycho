@@ -161,6 +161,10 @@ _Avoid_: Image, rip
 Said of a file that isn't a song in Tycho, as someone said in Tidy up that it's an album in one file. Nothing plays, shows or counts it, and the file stays as it is. Undoing the decision brings it back.
 _Avoid_: Hidden, ignored, excluded, retired
 
+**Cover**:
+An album's front, as a picture in its music files or next to them. One someone picks in Tycho comes before those until it's undone, and applying it writes it into the files and as `cover.jpg`.
+_Avoid_: Artwork, art, thumbnail
+
 **Search for it yourself**:
 Opening a search for an album in someone's own browser, at Discogs or on the web, when no lookup knows it. Tycho sends nothing itself.
 _Avoid_: Lookup

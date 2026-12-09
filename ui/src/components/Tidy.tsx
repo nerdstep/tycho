@@ -17,11 +17,12 @@ import {
   FileCheck,
   Globe,
   HardDriveDownload,
+  ImageUp,
   LoaderCircle,
   Pencil,
   Undo2,
 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import {
   api,
@@ -36,14 +37,16 @@ import {
   type Tidy,
   type Written,
 } from '@/api'
-import { smallCover } from '@/lib/covers'
+import { coversChanged, smallCover } from '@/lib/covers'
 import { count, number } from '@/lib/format'
 import { ago } from '@/lib/stars'
 import { useRun, type Places, type Sky } from '@/lib/state'
 import { cn } from '@/lib/utils'
 
 import { Cover } from './Cover'
+import { CoverFinder } from './CoverFinder'
 import { IconButton } from './IconButton'
+import { TextButton } from './TextButton'
 
 /** What each kind of gap is called, for people. */
 const KINDS: Record<Gap['kind'], string> = {
@@ -58,6 +61,7 @@ const KINDS: Record<Gap['kind'], string> = {
   cutAlbum: 'Album name cut short',
   albumFile: 'Album in one file',
   guests: 'Guests written another way',
+  noCover: 'No cover',
   genres: 'Genres disagree',
   noNumbers: 'No track numbers',
 }
@@ -216,6 +220,10 @@ export function TidyPage({
           onAddDiscogs={() => setAddingDiscogs({ key: gap.key })}
           onShowFound={(site) => run(() => api.showFound(gap.key, site))}
           onShowSong={(song) => run(() => api.showSong(song))}
+          onAllowLookups={async () => {
+            await api.allowLookups(true)
+            onChange()
+          }}
           onOpen={onOpen}
           isSaving={saving}
           onAccept={(value) => {
@@ -331,6 +339,7 @@ function Question({
   onAddDiscogs,
   onShowFound,
   onShowSong,
+  onAllowLookups,
   onOpen,
   onAccept,
   onSkip,
@@ -357,6 +366,8 @@ function Question({
   onShowFound: (site: Site) => void
   /** Shows a song's file in its folder. */
   onShowSong: (song: number) => void
+  /** After a yes to looking things up, given somewhere else than in Tidy up's own dialog. */
+  onAllowLookups: () => Promise<void>
   onOpen: (album: number) => void
   onAccept: (value: string | null) => void
   onSkip: () => void
@@ -394,6 +405,7 @@ function Question({
   const longest = album?.songs.reduce((a, b) => (b.durationMs > a.durationMs ? b : a))
   const firstSong =
     gap.changes[0]?.song ?? (leaves > 0 ? longest?.id : album ? album.songs[0]?.id : undefined)
+  const [isFinding, setFinding] = useState(false)
   /** Nothing to take until a lookup finds it, which only some questions ask for. */
   const waits = !gap.open && gap.changes.length === 0 && leaves === 0
 
@@ -564,6 +576,13 @@ function Question({
       )}
 
       <div className="mt-4 flex flex-wrap gap-2">
+        {/* What the sites have is picked from in a dialog of its own. */}
+        {gap.kind === 'noCover' && album && (
+          <Button onClick={() => setFinding(true)}>
+            <ImageUp />
+            Find a cover
+          </Button>
+        )}
         {!waits && (
           <Button onClick={accept} disabled={!valid || isSaving}>
             <Check />
@@ -586,6 +605,15 @@ function Question({
           </Button>
         )}
       </div>
+      {isFinding && album && (
+        <CoverFinder
+          album={album}
+          hasCover={false}
+          lookups={lookups}
+          onAllow={onAllowLookups}
+          onClose={() => setFinding(false)}
+        />
+      )}
     </section>
   )
 }
@@ -658,6 +686,7 @@ const FIELDS: Record<Field, string> = {
   genre: 'Genre',
   year: 'Year',
   number: 'Track number',
+  cover: 'Cover',
 }
 
 /** About to be written into the files, once someone has seen it. */
@@ -690,11 +719,15 @@ function Fixed({
   const [writing, setWriting] = useState<Writing | null>(null)
   /** Whether every fix that's in the files is listed, not just the latest. */
   const [isAll, setAll] = useState(false)
-  const fixes = tidy.decisions.reduce((sum, decision) => sum + decision.fixes, 0)
-  const applied = tidy.decisions.reduce((sum, decision) => sum + decision.applied, 0)
+  const tagged = tidy.decisions.filter((decision) => !decision.cover)
+  const fixes = tagged.reduce((sum, decision) => sum + decision.fixes, 0)
+  const applied = tagged.reduce((sum, decision) => sum + decision.applied, 0)
+  const covers = tidy.decisions.filter((decision) => decision.cover).length
   const leftOut = tidy.decisions.reduce((sum, decision) => sum + decision.leftOut, 0)
+  const isAllApplied = tidy.decisions.every(isDone)
   const counts = [
     fixes > 0 && `${count(fixes, 'tag')}, ${applied === 0 ? 'none' : number(applied)} applied`,
+    covers > 0 && count(covers, 'cover'),
     leftOut > 0 && `${count(leftOut, 'file')} left out`,
   ]
   // What's only in Tycho still needs something, so it's all there. What's in the files is done.
@@ -709,12 +742,17 @@ function Fixed({
     run(async () => {
       const plan = await api.planWriting(at, undoing)
       if (plan.length > 0) setWriting({ at, undoing, plan })
-      else if (undoing) await api.undoFixes(at)
+      else if (undoing) {
+        await api.undoFixes(at)
+        coversChanged()
+      }
     })
   const write = ({ at, undoing }: Writing) =>
     run(async () => {
       setWriting(null)
       const result = await (undoing ? api.undoFixes(at) : api.applyFixes(at))
+      // A cover may be another one now.
+      coversChanged()
       onWritten({ written: result, undoing })
       onChange()
     })
@@ -729,7 +767,7 @@ function Fixed({
           </span>
         </h2>
         <div className="flex gap-1">
-          {applied < fixes && (
+          {!isAllApplied && (
             <Button variant="outline" size="sm" onClick={() => ask(null, false)}>
               <HardDriveDownload />
               Apply all
@@ -759,7 +797,7 @@ function Fixed({
                 <span className="block text-[13px] text-muted-foreground tabular-nums">
                   {decision.fixes === 0
                     ? `${count(decision.leftOut, 'file')} left out`
-                    : `${count(decision.fixes, 'tag')} · ${
+                    : `${count(decision.fixes, decision.cover ? 'file' : 'tag')} · ${
                         inFiles
                           ? 'applied'
                           : decision.applied > 0
@@ -1024,7 +1062,7 @@ function Consent({ onAllow, onCancel }: { onAllow: () => void; onCancel: () => v
       <div className="mt-3 space-y-2.5 text-muted-foreground">
         <p>
           When your files leave something out, such as when an album came out, what its songs are
-          called or how an artist spells their name, Tycho can ask{' '}
+          called, how an artist spells their name or what its cover looks like, Tycho can ask{' '}
           <span className="text-foreground">MusicBrainz</span>, a free and open encyclopedia of
           music.
         </p>
@@ -1044,19 +1082,6 @@ function Consent({ onAllow, onCancel }: { onAllow: () => void; onCancel: () => v
         </Button>
       </div>
     </dialog>
-  )
-}
-
-/** A button that reads as a link, inside a sentence. */
-function TextButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="rounded underline underline-offset-3 outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-    >
-      {children}
-    </button>
   )
 }
 

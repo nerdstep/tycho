@@ -16,7 +16,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tycho_core::{Album, Change, Library, Region, Song, Verdict, scan};
 
-use crate::{Tycho, desktop, player};
+use crate::{Tycho, desktop, player, tidy};
 
 /// How often the window hears how far a scan is.
 const REPORT_EVERY: Duration = Duration::from_millis(100);
@@ -333,7 +333,9 @@ fn scan_all(app: &AppHandle) -> Result<ScanView> {
 /// Reads the library again, as its files or its fixes changed.
 pub fn reload(app: &AppHandle) -> Result<()> {
     let tycho = app.state::<Tycho>();
-    let library = Library::new(tycho.open_db()?.songs()?);
+    let db = tycho.open_db()?;
+    let library = Library::new(db.songs()?);
+    tycho.covers.choose(tidy::chosen_covers(&db)?);
     *tycho.library.write().unwrap_or_else(PoisonError::into_inner) = library;
     app.emit("library", ())?;
     // Songs can have other names now.

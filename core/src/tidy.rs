@@ -32,6 +32,9 @@ pub enum Field {
     Genre,
     Year,
     Number,
+    /// The front cover: a picture in a music file, or a picture next to its songs. A fix's value
+    /// is where the picture is kept, in Tycho's data folder.
+    Cover,
 }
 
 impl Field {
@@ -45,6 +48,7 @@ impl Field {
             Self::Genre => "genre",
             Self::Year => "year",
             Self::Number => "number",
+            Self::Cover => "cover",
         }
     }
 
@@ -57,6 +61,7 @@ impl Field {
             Self::Genre,
             Self::Year,
             Self::Number,
+            Self::Cover,
         ];
         all.into_iter().find(|field| field.name() == name)
     }
@@ -70,6 +75,8 @@ impl Field {
             Self::Genre => tags.genre.clone(),
             Self::Year => tags.year.map(|year| year.to_string()),
             Self::Number => tags.number.map(|number| number.to_string()),
+            // A cover isn't read with the tags.
+            Self::Cover => None,
         }
     }
 
@@ -90,6 +97,7 @@ impl Field {
                 None => tags.number = None,
                 Some(number) => tags.number = number.trim().parse().ok().or(tags.number),
             },
+            Self::Cover => {}
         }
     }
 }
@@ -97,6 +105,11 @@ impl Field {
 /// Writes fixes into a file, and puts it back as it was if that goes wrong. See `tags::write`.
 pub fn write(path: &Path, fixes: &[(Field, Option<&str>)]) -> anyhow::Result<()> {
     crate::tags::write(path, fixes)
+}
+
+/// The front cover in a music file, as it's stored there, so it can be put back.
+pub fn front_cover(path: &Path) -> anyhow::Result<Option<Vec<u8>>> {
+    crate::tags::front_cover(path)
 }
 
 /// What a fix would change in one file.
@@ -144,6 +157,8 @@ pub enum Kind {
     /// Titles that write their guests another way than "Song (feat. Someone)", across the
     /// library: "Da Rockwilder Ft. (Redman)", "Song ft. Someone".
     Guests,
+    /// An album without a cover, in its files or next to them, which shows a constellation.
+    NoCover,
 }
 
 /// Something the tags leave out or disagree on, and what Tycho suggests.
@@ -218,6 +233,7 @@ impl Gap {
             Kind::NoNumbers => "Track numbers",
             Kind::AlbumFile => "Album in one file",
             Kind::Guests => "Guests",
+            Kind::NoCover => "Cover",
         };
         let album = self.album.and_then(|id| library.album(id)).map(|album| album.title.clone());
         if self.kind == Kind::AlbumFile {
@@ -238,11 +254,14 @@ pub struct Looked {
     /// By [`album_key`], in the order the sites were asked.
     pub answers: HashMap<String, Vec<Answer>>,
     pub sites: Vec<Site>,
+    /// The albums without a cover, by [`album_key`], which only someone who reads their
+    /// pictures can tell.
+    pub coverless: HashSet<String>,
 }
 
 impl Default for Looked {
     fn default() -> Self {
-        Self { answers: HashMap::new(), sites: vec![Site::MusicBrainz] }
+        Self { answers: HashMap::new(), sites: vec![Site::MusicBrainz], coverless: HashSet::new() }
     }
 }
 
@@ -568,6 +587,9 @@ pub fn gaps(library: &Library, skipped: &HashSet<String>, looked: &Looked) -> Ve
         let online = Online::new(&songs, answers, looked);
         // A folder of singles has no one year or genre, and its songs no order.
         let collection = songs.len() > MOST_SONGS || names::key(&album.title).contains("singles");
+        if !collection && looked.coverless.contains(&album_key(album)) {
+            found.push(no_cover(album, &songs));
+        }
         if !collection {
             found.extend(years(album, &songs).map(|mut gap| {
                 looked_up(&mut gap, answers, &looked.sites);
@@ -600,6 +622,8 @@ pub fn gaps(library: &Library, skipped: &HashSet<String>, looked: &Looked) -> Ve
             Kind::AlbumFile => 4.0,
             // Asked after everything else, at the end.
             Kind::Guests => 0.0,
+            // A constellation instead of a cover is plain to see, but asks a lookup to fill.
+            Kind::NoCover => 3.0,
         };
         // One that waits for a lookup changes nothing yet.
         kind * (1.0 + (gap.changes.len().max(1) as f64).ln())
@@ -1434,6 +1458,33 @@ fn cut_titles(album: i64, songs: &[&Song], online: &Online, artists: &[String]) 
     Some(gap.asked(album))
 }
 
+/// An album without a cover. What the sites have is looked for, and picked from, in the window,
+/// so the question has nothing to take until then.
+fn no_cover(album: &Album, songs: &[&Song]) -> Gap {
+    let about: Vec<Change> = songs.iter().map(|song| change(song, Field::Cover, None)).collect();
+    Gap {
+        key: key(Kind::NoCover, &album_key(album), &about),
+        kind: Kind::NoCover,
+        album: Some(album.id),
+        question: "Which cover should this album have?".to_owned(),
+        evidence: vec![
+            "It has no cover, in its files or next to them, so it shows a constellation."
+                .to_owned(),
+        ],
+        suggestion: None,
+        alternatives: Vec::new(),
+        open: false,
+        can_look_up: false,
+        can_check: None,
+        found: Vec::new(),
+        changes: Vec::new(),
+        all: Vec::new(),
+        kept: Vec::new(),
+        source: "album",
+        leaves_out: Vec::new(),
+    }
+}
+
 /// Every title in the library that writes its guests another way than "Song (feat. Someone)", in
 /// one question, as it's a matter of style that's the same for every album.
 fn guests(library: &Library) -> Option<Gap> {
@@ -1894,6 +1945,7 @@ mod tests {
         ];
         let key = album_key(album);
         let looked = Looked {
+            coverless: HashSet::new(),
             answers: HashMap::from([(key, answers)]),
             sites: vec![Site::MusicBrainz, Site::Discogs],
         };
@@ -1945,6 +1997,7 @@ mod tests {
             }),
         });
         let looked = Looked {
+            coverless: HashSet::new(),
             answers: HashMap::from([(album_key(&library.albums()[0]), answers.collect())]),
             sites: vec![Site::MusicBrainz, Site::Discogs],
         };
@@ -2043,6 +2096,17 @@ mod tests {
         let mut song = song(id, text);
         song.tags.duration_ms = ms;
         song
+    }
+
+    #[test]
+    fn an_album_without_a_cover_is_asked_about() {
+        let songs = ["x/1.mp3 | A | X | 2000 | One", "x/2.mp3 | A | X | 2000 | Two"];
+        let library = library(&songs);
+        let key = album_key(&library.albums()[0]);
+        let looked = Looked { coverless: HashSet::from([key]), ..Looked::default() };
+        let gaps = gaps_of(&library, &looked);
+        assert_eq!((gaps[0].kind, gaps[0].changes.len()), (Kind::NoCover, 0));
+        assert!(gaps_of(&library, &Looked::default()).is_empty());
     }
 
     #[test]
@@ -2167,6 +2231,7 @@ mod tests {
         let library = library(&songs);
         let spelling = |answers: Vec<Answer>| {
             let looked = Looked {
+                coverless: HashSet::new(),
                 answers: HashMap::from([(artist_key("Loot Pack"), answers)]),
                 sites: vec![Site::MusicBrainz, Site::Discogs],
             };
@@ -2214,6 +2279,7 @@ mod tests {
         };
         let answers = vec![Answer { site: Site::MusicBrainz, known: Some(known) }];
         let looked = Looked {
+            coverless: HashSet::new(),
             answers: HashMap::from([(artist_key("System Of A Down"), answers)]),
             ..Looked::default()
         };
@@ -2251,6 +2317,7 @@ mod tests {
         };
         let answers = vec![Answer { site: Site::MusicBrainz, known: Some(known) }];
         Looked {
+            coverless: HashSet::new(),
             answers: HashMap::from([(album_key(&library.albums()[0]), answers)]),
             ..Looked::default()
         }
@@ -2445,6 +2512,7 @@ mod tests {
         let answered = |year| {
             let answers = vec![Answer { site: Site::MusicBrainz, known: Some(known(year)) }];
             let looked = Looked {
+                coverless: HashSet::new(),
                 answers: HashMap::from([(album_key(&library.albums()[0]), answers)]),
                 ..Looked::default()
             };

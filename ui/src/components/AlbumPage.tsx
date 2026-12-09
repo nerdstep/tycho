@@ -1,6 +1,6 @@
 import { Button } from '@nerdstep/medina/ui/button'
 import { ArrowLeft, ListPlus, ListStart, Play } from 'lucide-react'
-import { Fragment } from 'react'
+import { Fragment, useState } from 'react'
 
 import { api, type Album } from '@/api'
 import { largeCover } from '@/lib/covers'
@@ -10,7 +10,9 @@ import { useRun, type Sky } from '@/lib/state'
 import { playFrom, toPlay } from '@/lib/verdicts'
 
 import { Cover } from './Cover'
+import { CoverFinder } from './CoverFinder'
 import { SongRow } from './SongRow'
+import { TextButton } from './TextButton'
 import { VerdictMenu } from './Verdicts'
 
 export function AlbumPage({
@@ -18,8 +20,10 @@ export function AlbumPage({
   sky,
   playing,
   back,
+  lookups,
   onBack,
   onArtist,
+  onAllowLookups,
 }: {
   album: Album
   sky: Sky
@@ -27,8 +31,11 @@ export function AlbumPage({
   playing: number | undefined
   /** Where "back" goes. */
   back: string
+  /** Whether looking things up online is allowed. */
+  lookups: boolean
   onBack: () => void
   onArtist: (artist: string) => void
+  onAllowLookups: () => Promise<void>
 }) {
   const run = useRun()
   const ids = toPlay(album.songs)
@@ -37,6 +44,7 @@ export function AlbumPage({
   const duration = album.songs.reduce((sum, song) => sum + song.durationMs, 0)
   const discs = new Set(album.songs.map((song) => song.disc))
   const facts = [album.year, count(album.songs.length, 'track'), span(duration)]
+  const [isFinding, setFinding] = useState(false)
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-3 pt-1 pb-6 wide:px-5">
@@ -74,6 +82,9 @@ export function AlbumPage({
                 ? 'All charted.'
                 : `${charted} charted.`}
             {retired > 0 && ` ${retired} retired.`}
+          </p>
+          <p className="mt-0.5 text-[13px] text-muted-foreground">
+            <TextButton onClick={() => setFinding(true)}>Find a larger cover</TextButton>
           </p>
           <div className="mt-3.5 flex flex-wrap gap-2">
             <Button size="lg" className="px-3.5" onClick={() => run(() => api.play(ids))}>
@@ -121,6 +132,14 @@ export function AlbumPage({
           </Fragment>
         ))}
       </ol>
+      {isFinding && (
+        <CoverFinder
+          album={album}
+          lookups={lookups}
+          onAllow={onAllowLookups}
+          onClose={() => setFinding(false)}
+        />
+      )}
     </div>
   )
 }

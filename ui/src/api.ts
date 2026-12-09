@@ -116,7 +116,16 @@ export interface Signal {
 }
 
 /** A tag that can be fixed. */
-export type Field = 'title' | 'artist' | 'albumArtist' | 'album' | 'genre' | 'year' | 'number'
+export type Field =
+  | 'title'
+  | 'artist'
+  | 'albumArtist'
+  | 'album'
+  | 'genre'
+  | 'year'
+  | 'number'
+  /** The front cover, in a music file or as a picture next to it. */
+  | 'cover'
 
 /** What a fix would change in one file. */
 export interface Change {
@@ -130,6 +139,26 @@ export interface Change {
 /** Something the tags leave out or disagree on, and what Tycho suggests. See core/src/tidy.rs. */
 /** Where an album can be looked up. */
 export type Site = 'musicBrainz' | 'discogs'
+
+/** How large a picture is. */
+export interface Size {
+  width: number
+  height: number
+}
+
+/** A front cover a site has for an album. */
+export interface Offered extends Size {
+  site: Site
+}
+
+/** An album's cover now, and those the sites have. See src-tauri/src/cover_art.rs. */
+export interface CoversView {
+  /** The one it has, or the one picked for it. */
+  yours: Size | null
+  offers: Offered[]
+  /** The sites that were asked, whether they had one or not. */
+  asked: Site[]
+}
 
 /** An album as a site knows it. */
 export interface Known {
@@ -165,6 +194,7 @@ export interface Gap {
     | 'cutAlbum'
     | 'albumFile'
     | 'guests'
+    | 'noCover'
     | 'genres'
     | 'noNumbers'
   album: number | null
@@ -203,6 +233,8 @@ export interface Decision {
   value: string | null
   /** How many files it left out of Tycho, which nothing is applied for. */
   leftOut: number
+  /** Whether it's a cover, which its fixes are the files of. */
+  cover: boolean
 }
 
 /** One tag of one file, as it would be written. */
@@ -272,6 +304,8 @@ export const api = {
   allowLookups: (allowed: boolean) => invoke<void>('allow_lookups', { allowed }),
   /** At MusicBrainz, and at Discogs with a token, once that's allowed. */
   lookUp: (key: string) => invoke<Tidy>('look_up', { key }),
+  findCovers: (album: number) => invoke<CoversView>('find_covers', { album }),
+  chooseCover: (album: number, site: Site) => invoke<void>('choose_cover', { album, site }),
   /** Opens the page of what a site found for a gap. */
   showFound: (key: string, site: Site) => invoke<void>('show_found', { key, site }),
   /** Discogs's token, which is checked there first, or none to forget it. */

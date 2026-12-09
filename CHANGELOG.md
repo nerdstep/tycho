@@ -4,6 +4,8 @@ Changes that people using Tycho will notice. Add a line under **Unreleased** as 
 
 ## Unreleased
 
+- **Larger covers.** An album's page has **Find a larger cover**, which shows your cover next to what MusicBrainz's Cover Art Archive and Discogs have, each with its size. The one you pick shows in Tycho right away, and applying it in Tidy up writes it into the album's files and as cover.jpg next to them. Undoing puts your old cover back. Tidy up also asks about each album that has no cover.
+
 - **Albums in one file.** Some CD rips keep the whole album as one file, often with a cue sheet, next to its songs as files of their own. Tycho counted that file as one very long song, which shuffle could play. Tidy up now asks about it, and accepting leaves it out of Tycho. The file stays where it is, and you can bring it back from the list of fixes.
 - Tidy up uses more of a wide window, so long titles fit, and a question with many changes can show all of them before you accept it.
 - **Guests the usual way.** A last question in Tidy up offers to write the guests in your titles as most players do, "Song (feat. Someone)", where they say "Song ft. Someone", "Song (Featuring Someone)" or "Song Ft. (Someone)".
