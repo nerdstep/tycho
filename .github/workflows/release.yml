@@ -27,7 +27,7 @@ jobs:
     permissions:
       contents: write
     # What every app does with a version tag.
-    uses: nerdstep/medina/.github/workflows/release.yml@v0.9.0
+    uses: nerdstep/medina/.github/workflows/release.yml@v0.10.0
     with:
       name: Tycho
       # macos-latest is Apple Silicon.
