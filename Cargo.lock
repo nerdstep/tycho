@@ -2352,8 +2352,8 @@ dependencies = [
 
 [[package]]
 name = "medina"
-version = "0.9.0"
-source = "git+https://github.com/nerdstep/medina?tag=v0.9.0#bfea5ab226b866e1ed3efa911525b3746d773536"
+version = "0.10.0"
+source = "git+https://github.com/nerdstep/medina?tag=v0.10.0#b6550c368a32a074f4bc273b1658fcbe58bd762a"
 dependencies = [
  "anyhow",
  "serde",
@@ -3454,7 +3454,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
